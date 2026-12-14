@@ -1,0 +1,16 @@
+# Build and upload artifacts
+/dist/
+/output/
+/.build-*/
+/devopshandbook-static.zip
+/nginx-redirects.conf
+
+# Python and macOS
+__pycache__/
+*.py[cod]
+.DS_Store
+
+# Local configuration
+.env
+.env.*
+!.env.example
