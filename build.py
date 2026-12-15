@@ -29,12 +29,43 @@ PAGE_SIZE = 10
 OUT = Path('dist')
 CONTENT = Path('content')
 POSTS = json.loads((CONTENT / 'posts-1.json').read_text())
+CATEGORIES = {c['id']: c for c in json.loads((CONTENT / 'categories.json').read_text()) if c['count']}
+TAGS = {t['id']: t for t in json.loads((CONTENT / 'tags.json').read_text()) if t['count']}
+PRODUCTS = json.loads((CONTENT / 'products.json').read_text())
 NEW_CONTENT = CONTENT / 'new'
 NEW_POSTS = json.loads((NEW_CONTENT / 'index.json').read_text())
+category_ids = {c['slug']: c['id'] for c in CATEGORIES.values()}
+tag_ids = {t['slug']: t['id'] for t in TAGS.values()}
+product_counts = {}
+
+
+def assign_product(post, metadata):
+    slug = metadata['category']
+    name = PRODUCTS['products'][slug]
+    category = category_ids.setdefault(slug, slug)
+    entry = CATEGORIES.setdefault(category, {'id': category, 'slug': slug, 'count': 0})
+    entry['name'] = name
+    product_counts[category] = product_counts.get(category, 0) + 1
+    post['categories'] = [category]
+
+    if version := metadata.get('version'):
+        version_slug = slug + '-' + version.replace('.', '-')
+        version_tag = tag_ids.setdefault(version_slug, version_slug)
+        TAGS.setdefault(version_tag, {'id': version_tag, 'slug': version_slug, 'name': f'{name} {version}'})
+        if version_tag not in post['tags']:
+            post['tags'].append(version_tag)
+        post['version'] = version
+        post['version_tag'] = version_tag
+
+
+for post in POSTS:
+    post['legacy_categories'] = post['categories']
+    assign_product(post, PRODUCTS['archived'][str(post['id'])])
+
 for item in NEW_POSTS:
     slug = item['slug']
     published = item['published']
-    POSTS.append({
+    post = {
         'id': slug,
         'link': f'{ROOT}/{slug}/',
         'title': {'rendered': item['title']},
@@ -43,14 +74,13 @@ for item in NEW_POSTS:
         'date': published,
         'date_gmt': published,
         'modified_gmt': published,
-        'categories': [item['category']],
         'tags': [],
         'cover': f'/assets/media/editorial/{slug}.webp',
         'cover_alt': item['alt'],
-    })
+    }
+    assign_product(post, item)
+    POSTS.append(post)
 POSTS.sort(key=lambda post: (post['date_gmt'], 'cover' in post), reverse=True)
-CATEGORIES = {c['id']: c for c in json.loads((CONTENT / 'categories.json').read_text()) if c['count']}
-TAGS = {t['id']: t for t in json.loads((CONTENT / 'tags.json').read_text()) if t['count']}
 MEDIA = json.loads((CONTENT / 'media.json').read_text())
 MEDIA_PATHS = {unquote(urlsplit(k).path): v for k, v in MEDIA.items()}
 DIGITS = str.maketrans('0123456789', '۰۱۲۳۴۵۶۷۸۹')
@@ -222,7 +252,10 @@ def archive(posts, heading, route, home_page=None):
         visible = posts[start:start + PAGE_SIZE]
         pagination = page_navigation(home_page, (len(posts) + PAGE_SIZE - 1) // PAGE_SIZE)
         search_cards = '<template id="archive-search-cards">' + ''.join(map(card, posts)) + '</template>'
-    cats = sorted(CATEGORIES.values(), key=lambda c: (-c['count'], c['name']))
+    cats = sorted(
+        (c for c in CATEGORIES.values() if c['id'] in product_counts or category_link(c) == route),
+        key=lambda c: (-product_counts.get(c['id'], 0), c['name']),
+    )
     count = str(len(posts)).translate(DIGITS)
     featured = category_pills(cats[:4]).replace(f'href="{route}"', f'href="{route}" aria-current="page"')
     extra = category_pills(cats[4:]).replace(f'href="{route}"', f'href="{route}" aria-current="page"')
@@ -255,8 +288,12 @@ def article(post):
         content = content.replace('<video ', f'<video poster="{escape(image)}" ', 1)
     name = author(post)
     credit = f'<span>{escape(name)}</span>' if name else ''
+    version_link = ''
+    if post.get('version'):
+        tag = TAGS[post['version_tag']]
+        version_link = f'<a class="pill" href="/tag/{tag["slug"]}/" rel="tag" dir="ltr">{escape(tag["name"])}</a>'
     body = f'''<article class="wrap reading"><nav class="breadcrumb" aria-label="مسیر صفحه"><a href="/">خانه</a><span aria-hidden="true">/</span><a href="/#articles">مقاله‌ها</a></nav>
-<header class="article-head"><div class="meta">{category_pills(topics(post))}</div><h1>{escape(title(post))}</h1>
+<header class="article-head"><div class="meta">{category_pills(topics(post))}{version_link}</div><h1>{escape(title(post))}</h1>
 <div class="meta byline">{credit}{date(post)}<a class="markdown-link" href="{markdown}" type="text/markdown">نسخهٔ Markdown</a></div></header>{hero}
 <div class="prose">{content}</div>
 <p class="back"><a class="pill" href="/#articles">همهٔ مقاله‌ها</a></p></article>'''
@@ -269,6 +306,9 @@ def article(post):
               'encoding': {'@type': 'MediaObject', 'encodingFormat': 'text/markdown',
                            'contentUrl': ROOT + markdown},
               'publisher': {'@type': 'Organization', 'name': 'دفترچه دوآپس', 'url': ROOT}}
+    schema['articleSection'] = topics(post)[0]['name']
+    if post.get('version'):
+        schema['keywords'] = [TAGS[post['version_tag']]['name']]
     if name:
         schema['author'] = {'@type': 'Person', 'name': name}
     if image:
@@ -308,6 +348,7 @@ def feeds():
         for key, value in {'title': title(post), 'link': post['link'], 'guid': post['link'],
                            'description': summary(post), 'pubDate': format_datetime(date_gmt)}.items():
             ET.SubElement(item, key).text = value
+        ET.SubElement(item, 'category').text = topics(post)[0]['name']
     xml = ET.tostring(rss, encoding='unicode', xml_declaration=True)
     write('/feed/index.xml', xml)
 
@@ -341,6 +382,8 @@ def main():
         write(path(post), article(post))
     for category in CATEGORIES.values():
         members = [p for p in POSTS if category['id'] in p['categories']]
+        if not members:
+            members = [p for p in POSTS if category['id'] in p.get('legacy_categories', [])]
         write(category_link(category), archive(members, escape(category['name']), category_link(category)))
     for tag in TAGS.values():
         members = [p for p in POSTS if tag['id'] in p['tags']]
@@ -356,7 +399,8 @@ def main():
           '<section class="wrap archive"><h1>صفحه پیدا نشد</h1><a class="primary" href="/">صفحهٔ اصلی</a></section>', noindex=True))
     write('/assets/search.json', json.dumps({p['id']: ' '.join([title(p), plain(p['excerpt']['rendered']),
           plain(re.sub(r'<script\b.*?</script>', '', p['content']['rendered'], flags=re.S)),
-          *(c['name'] for c in topics(p))]) for p in POSTS}, ensure_ascii=False))
+          *(c['name'] for c in topics(p)),
+          TAGS[p['version_tag']]['name'] if p.get('version') else '']) for p in POSTS}, ensure_ascii=False))
     feeds()
     agent_files()
     redirects()
@@ -429,13 +473,20 @@ def agent_files():
         info = {'title': title(post), 'url': post['link'], 'markdown': ROOT + text_route,
                 'published': publication_date(post, 'date_gmt'), 'author': author(post),
                 'description': summary(post)[:240], 'categories': [c['name'] for c in topics(post)]}
+        category = topics(post)[0]
+        taxonomy = f'دسته‌بندی: [{category["name"]}]({ROOT + category_link(category)})\n\n'
+        if post.get('version'):
+            tag = TAGS[post['version_tag']]
+            info['version'] = post['version']
+            info['tags'] = [tag['name']]
+            taxonomy += f'برچسب نسخه: [{tag["name"]}]({ROOT}/tag/{tag["slug"]}/)\n\n'
         catalog.append(info)
         cover = ''
         if 'cover' in post and f'src="{post["cover"]}"' not in post['content']['rendered']:
             cover = f'![{post["cover_alt"]}]({ROOT + post["cover"]})\n\n'
         markdown = (f'# {info["title"]}\n\nنشانی اصلی: {info["url"]}\n\n'
                     f'نویسنده: {info["author"]}\n\nتاریخ: {info["published"]}\n\n'
-                    + cover + ''.join(parser.parts).strip() + '\n')
+                    + taxonomy + cover + ''.join(parser.parts).strip() + '\n')
         write(text_route, markdown)
         write('/articles' + text_route, markdown)
         links.append(f'- [{info["title"]}]({info["markdown"]}): {info["description"]}')
@@ -453,8 +504,9 @@ def redirects():
         if 'cover' not in post:
             aliases['/papers' + path(post).rstrip('/') + '.html'] = path(post)
     for category in CATEGORIES.values():
-        route = category_link(category)
-        aliases['/papers' + route] = route
+        if isinstance(category['id'], int):
+            route = category_link(category)
+            aliases['/papers' + route] = route
     apache = ['DirectoryIndex index.html', 'ErrorDocument 404 /404.html',
               '<IfModule mod_mime.c>', 'AddType text/markdown .md', '</IfModule>',
               '<IfModule mod_rewrite.c>',
