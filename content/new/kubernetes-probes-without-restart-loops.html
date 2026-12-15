@@ -1,0 +1,18 @@
+<p>برنامه برای گرم کردن کش یک دقیقه وقت لازم دارد، اما قبل از تمام شدن کار ری‌استارت می‌شود. در لاگ هر بار همان چند خط اول تکرار می‌شوند. اگر پروب liveness خیلی زود وارد عمل شود، برنامه حتی فرصت نمی‌کند نشان بدهد بعد از راه‌اندازی درست کار می‌کند یا نه.</p>
+<h2>سه سؤال جدا بپرس</h2>
+<p><code>startupProbe</code> می‌پرسد برنامه راه افتاده است یا نه. تا وقتی موفق نشود، Kubernetes پروب‌های readiness و liveness را اجرا نمی‌کند. اگر startup بیش از تعداد شکست مجاز طول بکشد، کانتینر دوباره راه‌اندازی می‌شود. در مقابل، شکست <code>readinessProbe</code> پاد را برای دریافت ترافیک عادی Service آماده نمی‌داند و خودش باعث ری‌استارت نمی‌شود. <code>livenessProbe</code> برای وضعیتی است که ادامهٔ کار همان کانتینر بی‌فایده است، مثل گیر کردن پردازش اصلی.</p>
+<h2>یک تنظیم برای شروع</h2>
+<pre data-enlighter-language="yaml">startupProbe:
+  httpGet: {path: /started, port: 8080}
+  periodSeconds: 5
+  failureThreshold: 24
+readinessProbe:
+  httpGet: {path: /ready, port: 8080}
+  periodSeconds: 5
+livenessProbe:
+  httpGet: {path: /live, port: 8080}
+  periodSeconds: 10
+  failureThreshold: 3</pre>
+<p>این قطعه داخل تعریف کانتینر قرار می‌گیرد و به سه endpoint واقعی نیاز دارد. بودجهٔ startup در این نمونه حدود دو دقیقه است. مقدار را با زمان راه‌اندازی در حالت سرد اندازه بگیر، مخصوصاً زمانی که چند پاد با هم بالا می‌آیند. بررسی liveness را به دیتابیس مشترک گره نزن. اگر دیتابیس برای همه قطع شود، ری‌استارت چند نسخهٔ سالم معمولاً فقط کار عیب‌یابی را سخت‌تر می‌کند.</p>
+<p>برای تشخیص حلقه، رویدادهای <code>kubectl describe pod</code> را کنار <code>kubectl logs POD --previous</code> بخوان. پیام شکست پروب، علت اقدام Kubernetes را نشان می‌دهد و لاگ قبلی می‌گوید برنامه تا کدام مرحله پیش رفته است.</p>
+<p><a href="https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/">مستند رسمی پروب‌های Kubernetes</a></p>

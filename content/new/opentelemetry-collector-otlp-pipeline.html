@@ -1,0 +1,26 @@
+<p>وقتی trace در داشبورد پیدا نمی‌شود، اول ببین Collector اصلاً چیزی از برنامه گرفته یا نه. برنامه و Collector را روی یک ماشین اجرا کن و موقتاً traceها را در لاگ Collector ببین. اگر این بخش کار می‌کند، می‌توانی بعد سراغ اتصال مقصد اصلی بروی.</p>
+<h2>از OTLP ورودی بگیر و trace را چاپ کن</h2>
+<pre data-enlighter-language="yaml">receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 127.0.0.1:4317
+      http:
+        endpoint: 127.0.0.1:4318
+
+processors:
+  batch: {}
+
+exporters:
+  debug:
+    verbosity: basic
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [debug]</pre>
+<p>صرف تعریف receiver یا exporter باعث فعال شدن آن نمی‌شود. در این مثال، <code>service.pipelines.traces</code> اجزا را به هم وصل می‌کند. برای SDK که از OTLP روی HTTP استفاده می‌کند، آدرس پایه <code>http://127.0.0.1:4318</code> است. اگر متغیر مخصوص endpoint مربوط به trace را تنظیم می‌کنی، مسیر <code>/v1/traces</code> را هم در نظر بگیر. پورت gRPC را به کلاینت HTTP نده.</p>
+<p>با <code>otelcol validate --config=collector.yaml</code> تنظیمات را در همان توزیعی بررسی کن که قرار است اجرا شود. بعضی توزیع‌ها نام باینری یا مجموعهٔ اجزای متفاوتی دارند. بعد یک درخواست به برنامه‌ای که برای ثبت trace آماده کرده‌ای بزن و خروجی Collector را ببین. اگر برنامه داخل کانتینر جداست، loopback به همان کانتینر اشاره می‌کند. در آن حالت listener و نام سرویس را در یک شبکهٔ محدود به برنامه تنظیم کن.</p>
+<p><a href="https://opentelemetry.io/docs/collector/configuration/">پیکربندی Collector</a> و <a href="https://opentelemetry.io/docs/specs/otel/protocol/exporter/">مشخصات OTLP exporter</a></p>

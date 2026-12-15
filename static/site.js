@@ -1,5 +1,4 @@
 const search = document.querySelector('#search');
-const cards = [...document.querySelectorAll('[data-post]')];
 const results = document.querySelector('#results');
 const normalize = (text) => text.normalize('NFKC').toLowerCase()
   .replace(/ي|ى/g, 'ی').replace(/ك/g, 'ک').replace(/[\u064b-\u065f]/g, '')
@@ -11,9 +10,22 @@ if (search) {
     if (!response.ok) throw new Error('Search index unavailable');
     return response.json();
   }).catch(() => ({}));
+  const grid = document.querySelector('.grid');
+  const pagination = document.querySelector('.pagination');
+  const template = document.querySelector('#archive-search-cards');
+  const pageCards = [...grid.children];
+  const archiveCards = template ? [...template.content.cloneNode(true).children] : pageCards;
+  let cards = pageCards;
   let index = {};
   const filter = () => {
     const terms = normalize(search.value).split(/\s+/).filter(Boolean);
+    const active = terms.length > 0;
+    const displayed = active ? archiveCards : pageCards;
+    if (cards !== displayed) {
+      cards = displayed;
+      grid.replaceChildren(...cards);
+    }
+    if (pagination) pagination.hidden = active;
     let count = 0;
     for (const card of cards) {
       const text = normalize(index[card.dataset.post] ?? card.textContent);

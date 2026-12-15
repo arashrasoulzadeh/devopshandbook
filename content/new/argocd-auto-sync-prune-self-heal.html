@@ -1,0 +1,12 @@
+<p>یک نفر فایل Service را از Git پاک می‌کند و نفر دیگری برای رفع یک اختلال تعداد replicaها را با <code>kubectl</code> بالا می‌برد. Argo CD ممکن است به هر دو تغییر واکنش نشان دهد. برای فهمیدن اینکه هر بار چه اتفاقی می‌افتد، باید تنظیم‌های <code>prune</code> و <code>selfHeal</code> را جدا بخوانی.</p>
+<h2>Git تغییر می‌کند، یک فایل حذف می‌شود، کلاستر تغییر می‌کند</h2>
+<p>Auto Sync به Argo CD اجازه می‌دهد تغییر مطلوب Git را بدون sync دستی اعمال کند. <code>prune</code> مشخص می‌کند که منبع مدیریت‌شده‌ای که دیگر در وضعیت مطلوب وجود ندارد، هنگام همگام‌سازی خودکار حذف شود یا نه. <code>selfHeal</code> اجازه می‌دهد اختلافی که از سمت کلاستر ایجاد شده، دوباره با وضعیت Git همگام شود. در یک برنامهٔ چندمنبعی، تغییر منبع دیگر می‌تواند حتی با <code>selfHeal: false</code> یک sync تازه به راه بیندازد.</p>
+<pre data-enlighter-language="yaml">spec:
+  syncPolicy:
+    automated:
+      enabled: true
+      prune: false
+      selfHeal: false</pre>
+<p>این تنظیم برای شروع اجازه می‌دهد تغییر Git خودکار اعمال شود. در محیط آزمایشی یک منبع غیرحیاتی را از Git حذف کن تا تفاوت <code>prune</code> روشن و خاموش را ببینی. سپس یک تغییر موقت و قابل برگشت روی Deployment آزمایشی اعمال کن و رفتار <code>selfHeal</code> را مشاهده کن.</p>
+<p>اگر Application را ApplicationSet می‌سازد، سیاست را در منبع تولید آن بررسی کن. برای برگشت نسخه در محیط GitOps، یک revert بازبینی‌شده در Git معمولاً مسیر روشن‌تری دارد؛ تغییر اضطراری مستقیم در کلاستر ممکن است در همگام‌سازی بعدی از بین برود.</p>
+<p><a href="https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/">راهنمای Auto Sync در Argo CD</a></p>
