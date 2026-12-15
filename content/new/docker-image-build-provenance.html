@@ -10,7 +10,7 @@ docker buildx build \
 docker buildx imagetools inspect "$IMAGE" \
   --format '{{json .Provenance.SLSA}}'</pre>
 <p>دستور Buildx را در مسیر سورس اجرا کن. چون مستقیماً به رجیستری push می‌کند، برای آزمودن آن از مخزن و تگ آزمایشی استفاده کن. قابلیت نگه‌داری attestation را در رجیستری مقصد بررسی کن. اگر فقط ایمیج را به image store محلی قدیمی load کنی، ممکن است attestation همراهش ذخیره نشود.</p>
-<h2>در CI دنبال چه چیزی بگردیم؟</h2>
-<p><code>mode=min</code> اطلاعات پایهٔ ساخت را ثبت می‌کند. مقادیر build argument در این حالت در گزارش درج نمی‌شوند. برای تطبیق یک rollout با build، ابتدا digest ایمیج اجراشده را ثبت کن و بعد subject سند را با آن مقایسه کن. فیلدهای منبع و revision را هم در خروجی واقعی خودت بررسی کن، چون دادهٔ موجود به context و شیوهٔ ساخت وابسته است.</p>
+<h2>digest استقرار را با سند ساخت تطبیق بده</h2>
+<p><code>mode=min</code> اطلاعات پایهٔ ساخت را ثبت می‌کند. مقادیر build argument در این حالت در گزارش درج نمی‌شوند. برای تطبیق یک rollout با build، digest ایمیج اجراشده را ثبت کن و آن را با digest بخش subject مقایسه کن. بررسی کن منبع و revision در خروجی بیلد تیمت ثبت شده‌اند یا نه. وجود این فیلدها به context و شیوهٔ ساخت بستگی دارد.</p>
 <p>Provenance گزارش می‌دهد سامانهٔ ساخت چه چیزی را اعلام کرده است. اگر قرار است بر اساس آن به یک ایمیج اعتماد کنی، گردش‌کار تأیید هویت سازنده و سیاست پذیرش را هم تعریف کن. داشتن سند کنار ایمیج به‌خودی‌خود سطح مشخصی از SLSA را برای پایپ‌لاین تضمین نمی‌کند.</p>
 <p><a href="https://docs.docker.com/build/metadata/attestations/slsa-provenance/">راهنمای Docker برای provenance attestations</a> و <a href="https://docs.docker.com/reference/cli/docker/buildx/imagetools/inspect/">مرجع imagetools inspect</a></p>
