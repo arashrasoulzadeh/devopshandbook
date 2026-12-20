@@ -1,0 +1,113 @@
+name: Run network and build examples
+on:
+  push:
+    branches: [codex/verify-article-examples]
+permissions: {}
+jobs:
+  examples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        article: [nginx, buildkit, prometheus, otel, github, basic-auth, kubernetes]
+    steps:
+      - name: Test article on throwaway runner
+        env:
+          ARTICLE: ${{ matrix.article }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/article"
+          cd "$RUNNER_TEMP/article"
+          extract() {
+            curl -fsS --retry 2 "https://devopshandbook.ir/$1.md" -o article.md
+            python3 -c 'import re,sys; print(re.findall(r"^\x60{3}[^\n]*\n(.*?)^\x60{3}$",open("article.md").read(),re.M|re.S)[int(sys.argv[1])],end="")' "$2"
+          }
+          case "$ARTICLE" in
+            nginx)
+              printf '%s' 'c2VydmVyIHsKICAgIGxpc3RlbiA4MDsKICAgIHNlcnZlcl9uYW1lIGFwcC5leGFtcGxlLnRlc3Q7CgogICAgbG9jYXRpb24gLyB7CiAgICAgICAgcHJveHlfcGFzcyBodHRwOi8vMTI3LjAuMC4xOjMwMDA7CiAgICAgICAgcHJveHlfaHR0cF92ZXJzaW9uIDEuMTsKICAgICAgICBwcm94eV9zZXRfaGVhZGVyIEhvc3QgJGhvc3Q7CiAgICAgICAgcHJveHlfc2V0X2hlYWRlciBYLUZvcndhcmRlZC1Gb3IgJHByb3h5X2FkZF94X2ZvcndhcmRlZF9mb3I7CiAgICAgICAgcHJveHlfc2V0X2hlYWRlciBYLUZvcndhcmRlZC1Qcm90byAkc2NoZW1lOwogICAgfQp9' | base64 -d > server.conf
+              printf '%s' 'bWFwICRodHRwX3VwZ3JhZGUgJGNvbm5lY3Rpb25fdXBncmFkZSB7CiAgICBkZWZhdWx0IHVwZ3JhZGU7CiAgICAnJyBjbG9zZTsKfQ==' | base64 -d > map.conf
+              printf '%s' 'cHJveHlfc2V0X2hlYWRlciBVcGdyYWRlICRodHRwX3VwZ3JhZGU7CnByb3h5X3NldF9oZWFkZXIgQ29ubmVjdGlvbiAkY29ubmVjdGlvbl91cGdyYWRlOw==' | base64 -d > upgrade.conf
+              printf '%s' 'Y3VybCAtaSBodHRwOi8vMTI3LjAuMC4xOjMwMDAvCmN1cmwgLWkgLS1yZXNvbHZlIGFwcC5leGFtcGxlLnRlc3Q6ODA6MTI3LjAuMC4xIGh0dHA6Ly9hcHAuZXhhbXBsZS50ZXN0Lw==' | base64 -d > requests.sh
+              sed -i '/proxy_http_version/a\        include /test/upgrade.conf;' server.conf
+              printf 'events {}\nhttp { include /test/map.conf; include /test/server.conf; }\n' > nginx.conf
+              echo 'article-proxy-fixture' > index.html
+              python3 -m http.server 3000 --bind 127.0.0.1 > upstream.log 2>&1 &
+              docker run --rm --network host -v "$PWD:/test:ro" nginx:stable-alpine nginx -t -c /test/nginx.conf
+              docker run -d --name nginx-check --network host -v "$PWD:/test:ro" nginx:stable-alpine nginx -g 'daemon off;' -c /test/nginx.conf
+              sleep 2
+              bash requests.sh | tee responses.log
+              test "$(grep -c article-proxy-fixture responses.log)" -eq 2
+              ;;
+            buildkit)
+              extract docker-buildkit-cache-node 0 > Dockerfile
+              printf '{"name":"article-fixture","version":"1.0.0","scripts":{"build":"node build.js"}}\n' > package.json
+              printf '{"name":"article-fixture","version":"1.0.0","lockfileVersion":3,"packages":{"":{"name":"article-fixture","version":"1.0.0"}}}\n' > package-lock.json
+              echo 'console.log("build fixture")' > build.js
+              docker build --progress=plain . > /tmp/first.log 2>&1 || { cat /tmp/first.log; exit 1; }
+              echo 'console.log("changed only source")' >> build.js
+              docker build --progress=plain . > /tmp/second.log 2>&1 || { cat /tmp/second.log; exit 1; }
+              grep -A1 'RUN --mount=.*npm ci' /tmp/second.log | grep CACHED
+              grep 'changed only source' /tmp/second.log
+              ;;
+            prometheus)
+              extract prometheus-p95-correctly 0 > query
+              { printf 'rule_files: []\nevaluation_interval: 1m\nfuzzy_compare: true\ntests:\n- interval: 1m\n  input_series:\n'; cat <<'YAML'
+              - series: 'http_request_duration_seconds_bucket{service="checkout",le="0.1"}'
+                values: '0+1x5'
+              - series: 'http_request_duration_seconds_bucket{service="checkout",le="0.3"}'
+                values: '0+2x5'
+              - series: 'http_request_duration_seconds_bucket{service="checkout",le="+Inf"}'
+                values: '0+2x5'
+              promql_expr_test:
+              - expr: >-
+          YAML
+              sed 's/^/      /' query; printf '\n    eval_time: 5m\n    exp_samples:\n    - labels: '\''{service="checkout"}'\''\n      value: 0.28\n'; } > test.yml
+              docker run --rm --entrypoint /bin/promtool -v "$PWD:/test:ro" prom/prometheus:v3.5.0 test rules /test/test.yml
+              ;;
+            otel)
+              extract opentelemetry-collector-otlp-pipeline 0 > collector.yml
+              docker run -d --name collector-check --network host -v "$PWD:/test:ro" otel/opentelemetry-collector:0.120.0 --config=/test/collector.yml
+              for i in {1..20}; do curl -fsS -X POST -H 'Content-Type: application/json' --data '{}' http://127.0.0.1:4318/v1/traces && break; sleep 1; done
+              now="$(date +%s)"
+              curl -fsS -X POST -H 'Content-Type: application/json' --data '{"resourceSpans":[{"scopeSpans":[{"spans":[{"traceId":"1234567890abcdef1234567890abcdef","spanId":"1234567890abcdef","name":"article-fixture","startTimeUnixNano":"'"$now"'000000000","endTimeUnixNano":"'"$now"'001000000"}]}]}]}' http://127.0.0.1:4318/v1/traces
+              sleep 3
+              docker logs collector-check 2>&1 | grep -E '"spans": ?1'
+              ;;
+            github)
+              extract github-actions-pull-request-target-default-block 0 > search.sh
+              mkdir -p .github/workflows
+              printf 'on: pull_request_target\n' > .github/workflows/sample.yml
+              bash search.sh | grep sample.yml
+              ;;
+            basic-auth)
+              extract protect-directories-with-basic-auth-in-nginx 1 > auth.conf
+              sed -i 's|/etc/nginx/reports.htpasswd|/test/reports.htpasswd|' auth.conf
+              printf 'fixture-password\n' | htpasswd -ci reports.htpasswd reports-reader
+              mkdir -p reports
+              echo 'reports-fixture' > reports/index.html
+              echo 'public-fixture' > index.html
+              printf 'events {}\nhttp { server { listen 8080; root /test; location /reports/ { include /test/auth.conf; } } }\n' > nginx.conf
+              docker run -d --name auth-check -p 127.0.0.1:18080:8080 -v "$PWD:/test:ro" nginx:stable-alpine nginx -g 'daemon off;' -c /test/nginx.conf
+              sleep 2
+              test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/reports/)" = 401
+              curl -fsS -u reports-reader:fixture-password http://127.0.0.1:18080/reports/ | grep -Fx reports-fixture
+              curl -fsS http://127.0.0.1:18080/ | grep -Fx public-fixture
+              ;;
+            kubernetes)
+              extract kubernetes-1-38-volume-file-owner 0 > volumes.yml
+              extract kubernetes-1-38-volume-file-owner 1 > stat.sh
+              curl -fsSL https://kind.sigs.k8s.io/dl/latest/kind-linux-amd64 -o kind
+              chmod +x kind
+              ./kind create cluster --wait 120s --image kindest/node:v1.38.0
+              kubectl create configmap demo-config --from-literal=app.conf=app --from-literal=worker.conf=worker
+              printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: demo}\nspec:\n  containers:\n  - name: test\n    image: debian:bookworm-slim\n    command: ["sleep","300"]\n    volumeMounts:\n    - {name: app-config, mountPath: /etc/demo}\n' > pod.yml
+              sed 's/^/  /' volumes.yml >> pod.yml
+              kubectl apply -f pod.yml
+              kubectl wait --for=condition=Ready pod/demo --timeout=120s
+              kubectl exec demo -- sh -c "$(cat stat.sh)" | tee owners.txt
+              grep -E '^1000 [0-7]+ /etc/demo/app.conf$' owners.txt
+              grep -E '^1001 [0-7]+ /etc/demo/worker.conf$' owners.txt
+              ;;
+          esac
