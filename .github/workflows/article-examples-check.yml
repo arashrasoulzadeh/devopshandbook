@@ -1,0 +1,66 @@
+name: Verify published article examples
+on:
+  push:
+    branches: [codex/verify-article-examples]
+permissions: {}
+jobs:
+  examples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        article: [php, nginx, postgres, temporal, gitlab, otel]
+    steps:
+      - name: Test article on throwaway runner
+        env:
+          ARTICLE: ${{ matrix.article }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/article"
+          cd "$RUNNER_TEMP/article"
+          extract() {
+            curl -fsS --retry 2 "https://devopshandbook.ir/$1.md" -o article.md
+            python3 -c 'import re,sys; print(re.findall(r"^\x60{3}[^\n]*\n(.*?)^\x60{3}$",open("article.md").read(),re.M|re.S)[int(sys.argv[1])],end="")' "$2"
+          }
+          case "$ARTICLE" in
+            php)
+              { printf '<?php\n'; extract new-features-in-php-7-4 0; printf '\nif ($quantities !== [1] || $options["currency"] !== "EUR") exit(1);\n'; } > example.php
+              docker run --rm -v "$PWD:/test:ro" php:7.4-cli php /test/example.php
+              ;;
+            nginx)
+              extract nginx-reverse-proxy 7 > directives.conf
+              extract nginx-reverse-proxy 8 >> directives.conf
+              extract nginx-reverse-proxy 9 >> directives.conf
+              printf 'events {}\nhttp { server { listen 8080; location / { proxy_pass http://127.0.0.1:3000; include /test/directives.conf; } } }\n' > nginx.conf
+              docker run --rm -v "$PWD:/test:ro" nginx:stable-alpine nginx -t -c /test/nginx.conf
+              ;;
+            postgres)
+              extract reset-postgre-password 1 > psql-command
+              docker run -d --name pg-check -e POSTGRES_PASSWORD=initial-fixture-password postgres:14-alpine
+              for i in {1..30}; do docker exec pg-check pg_isready -h 127.0.0.1 -U postgres && break; sleep 1; done
+              printf 'replacement-fixture-password\nreplacement-fixture-password\n' | docker exec -i pg-check psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "$(cat psql-command)"
+              docker exec -e PGPASSWORD=replacement-fixture-password pg-check psql -h 127.0.0.1 -U postgres -d postgres -Atc 'SELECT 1' | grep -Fx 1
+              ;;
+            temporal)
+              extract cloudflare-workers-temporal-compatibility-date 0 > example.js
+              docker run --rm -v "$PWD:/test:ro" node:26-bookworm-slim node /test/example.js | grep -F '2026-12-21T01:30'
+              ;;
+            gitlab)
+              extract gitlab-ci-cache-vs-artifacts 0 > pipeline.yml
+              python3 -m pip install --quiet pyyaml
+              python3 - <<'PY'
+          import yaml
+          from pathlib import Path
+          config = yaml.safe_load(Path("pipeline.yml").read_text())
+          assert config["build"]["artifacts"]["paths"] == ["dist/"]
+          assert config["verify"]["needs"] == [{"job": "build", "artifacts": True}]
+          print("YAML and artifact wiring checked. GitLab pipeline was not run.")
+          PY
+              ;;
+            otel)
+              extract opentelemetry-collector-otlp-pipeline 0 > collector.yml
+              docker run --rm -v "$PWD:/test:ro" otel/opentelemetry-collector:0.120.0 validate --config=/test/collector.yml
+              ;;
+          esac
