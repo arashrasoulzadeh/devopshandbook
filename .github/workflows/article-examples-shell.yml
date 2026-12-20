@@ -44,8 +44,8 @@ jobs:
               echo app-fixture > app/index.html
               python3 -m http.server 8888 --bind 127.0.0.1 --directory acme > acme.log 2>&1 &
               python3 -m http.server 3000 --bind 127.0.0.1 --directory app > app.log 2>&1 &
-              docker run --rm --network host -v "$PWD:/test:ro" haproxy:3.2-alpine haproxy -c -f /test/haproxy.cfg
-              docker run -d --name ha-check --network host -v "$PWD:/test:ro" haproxy:3.2-alpine haproxy -db -f /test/haproxy.cfg
+              docker run --rm --network host --user "$(id -u):$(id -g)" -v "$PWD:/test:ro" haproxy:3.2-alpine haproxy -c -f /test/haproxy.cfg
+              docker run -d --name ha-check --network host --user "$(id -u):$(id -g)" -v "$PWD:/test:ro" haproxy:3.2-alpine haproxy -db -f /test/haproxy.cfg
               sleep 2
               curl -fsS http://127.0.0.1:8080/.well-known/acme-challenge/example | grep -Fx proof-fixture
               curl -fsS --noproxy '*' --cacert cert.pem --resolve app.example.com:8443:127.0.0.1 https://app.example.com:8443/ | grep -Fx app-fixture
