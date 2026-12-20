@@ -1,0 +1,76 @@
+name: Exercise Kubernetes operational examples and Docker provenance
+on:
+  push:
+    branches: [codex/verify-article-examples]
+permissions: {}
+jobs:
+  examples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        article: [kubernetes, provenance]
+    steps:
+      - name: Test article on throwaway runner
+        env:
+          ARTICLE: ${{ matrix.article }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/article"
+          cd "$RUNNER_TEMP/article"
+          extract() {
+            curl -fsS --retry 2 "https://devopshandbook.ir/$1.md" -o article.md
+            python3 -c 'import re,sys; print(re.findall(r"^\x60{3}[^\n]*\n(.*?)^\x60{3}$",open("article.md").read(),re.M|re.S)[int(sys.argv[1])],end="")' "$2"
+          }
+          case "$ARTICLE" in
+            kubernetes)
+              extract kubernetes-probes-without-restart-loops 0 > probes.yml
+              extract kubernetes-rollout-stuck 0 > rollout.sh
+              extract kubernetes-oomkilled-vs-cpu-throttling 0 > resources.sh
+              curl -fsSL https://kind.sigs.k8s.io/dl/latest/kind-linux-amd64 -o kind
+              chmod +x kind
+              ./kind build node-image --type release v1.38.0 --image article-node:v1.38.0
+              ./kind create cluster --wait 120s --image article-node:v1.38.0
+              kubectl create namespace shop
+              cat > checkout.yml <<'YAML'
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: checkout
+            namespace: shop
+          spec:
+            replicas: 1
+            selector:
+              matchLabels: {app: checkout}
+            template:
+              metadata:
+                labels: {app: checkout}
+              spec:
+                containers:
+                - name: checkout
+                  image: busybox:1.37
+                  command: [sh, -c, "for page in started ready live; do echo ok > /tmp/$page; done; exec httpd -f -p 8080 -h /tmp"]
+          YAML
+              sed 's/^/        /' probes.yml >> checkout.yml
+              kubectl apply -f checkout.yml
+              head -1 rollout.sh | bash
+              pod="$(kubectl -n shop get pods -l app=checkout -o jsonpath='{.items[0].metadata.name}')"
+              sed -n '2,4p' rollout.sh | sed "s/POD_NAME/$pod/g" | bash
+              head -1 resources.sh | sed "s/POD_NAME/$pod/g" | bash
+              kubectl -n shop get pod "$pod" -o jsonpath='{.status.containerStatuses[0].restartCount}' | grep -Fx 0
+              ;;
+            provenance)
+              extract docker-image-build-provenance 0 > provenance.sh
+              docker run -d --name test-registry -p 127.0.0.1:5000:5000 registry:2
+              printf '[registry."127.0.0.1:5000"]\n  http = true\n' > buildkitd.toml
+              docker buildx create --use --driver docker-container --driver-opt network=host --buildkitd-config buildkitd.toml
+              docker buildx inspect --bootstrap
+              printf 'FROM scratch\nCOPY fixture.txt /fixture.txt\n' > Dockerfile
+              echo fixture > fixture.txt
+              sed -i 's|registry.example.com/team/checkout|127.0.0.1:5000/team/checkout|' provenance.sh
+              bash provenance.sh | tee result.txt
+              tail -1 result.txt | python3 -c 'import json,sys; p=json.load(sys.stdin); assert isinstance(p,dict) and p'
+              ;;
+          esac
