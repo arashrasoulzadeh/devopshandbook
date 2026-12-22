@@ -24,14 +24,17 @@ jobs:
             git)
               { decode 'bGFiPSIkKG1rdGVtcCAtZCkiCmdpdCBpbml0IC1xICIkbGFiIgpjZCAiJGxhYiIKZ2l0IGNvbmZpZyB1c2VyLm5hbWUgIkJpc2VjdCBMYWIiCmdpdCBjb25maWcgdXNlci5lbWFpbCAiYmlzZWN0QGV4YW1wbGUudGVzdCIKCnByaW50ZiAnMTAKJyA+IHRheC50eHQKZ2l0IGFkZCB0YXgudHh0CmdpdCBjb21taXQgLXFtICJTdGFydCB3aXRoIGV4cGVjdGVkIHRheCIKZ2l0IHRhZyBrbm93bi1nb29kCgpwcmludGYgJ2RlbW8KJyA+IFJFQURNRS5tZApnaXQgYWRkIFJFQURNRS5tZApnaXQgY29tbWl0IC1xbSAiQWRkIHByb2plY3QgcmVhZG1lIgoKcHJpbnRmICcxMgonID4gdGF4LnR4dApnaXQgY29tbWl0IC1xYW0gIkNoYW5nZSB0YXggdG8gMTIiCgpwcmludGYgJ2Fub3RoZXIgbm90ZQonID4+IFJFQURNRS5tZApnaXQgY29tbWl0IC1xYW0gIlVwZGF0ZSByZWFkbWUiCmdpdCB0YWcga25vd24tYmFk'; echo; decode 'Z2l0IGJpc2VjdCBzdGFydCBrbm93bi1iYWQga25vd24tZ29vZApnaXQgYmlzZWN0IHJ1biBzaCAtYyAndGVzdCAiJChjYXQgdGF4LnR4dCkiID0gMTAnCmdpdCBiaXNlY3QgbG9nCmdpdCBiaXNlY3QgcmVzZXQ='; echo; } > lab.sh
               bash -e lab.sh | tee result.txt
-              grep 'is the first bad commit' result.txt
+              grep -E "is the first ('bad'|bad) commit" result.txt
               grep 'Change tax to 12' result.txt
               ;;
             compose)
               decode 'c2VydmljZXM6CiAgZGI6CiAgICBpbWFnZTogcG9zdGdyZXM6MTctYWxwaW5lCiAgICBlbnZpcm9ubWVudDoKICAgICAgUE9TVEdSRVNfVVNFUjogZGVtbwogICAgICBQT1NUR1JFU19QQVNTV09SRDogbG9jYWwtZGVtby1wYXNzd29yZAogICAgICBQT1NUR1JFU19EQjogZGVtbwogICAgaGVhbHRoY2hlY2s6CiAgICAgIHRlc3Q6IFsiQ01ELVNIRUxMIiwgInBnX2lzcmVhZHkgLWggMTI3LjAuMC4xIC1VICQkUE9TVEdSRVNfVVNFUiAtZCAkJFBPU1RHUkVTX0RCIl0KICAgICAgaW50ZXJ2YWw6IDJzCiAgICAgIHRpbWVvdXQ6IDNzCiAgICAgIHJldHJpZXM6IDIwCgogIG1pZ3JhdGU6CiAgICBpbWFnZTogcG9zdGdyZXM6MTctYWxwaW5lCiAgICBkZXBlbmRzX29uOgogICAgICBkYjoKICAgICAgICBjb25kaXRpb246IHNlcnZpY2VfaGVhbHRoeQogICAgZW52aXJvbm1lbnQ6CiAgICAgIFBHUEFTU1dPUkQ6IGxvY2FsLWRlbW8tcGFzc3dvcmQKICAgIGNvbW1hbmQ6CiAgICAgIC0gcHNxbAogICAgICAtIC1oCiAgICAgIC0gZGIKICAgICAgLSAtVQogICAgICAtIGRlbW8KICAgICAgLSAtZAogICAgICAtIGRlbW8KICAgICAgLSAtdgogICAgICAtIE9OX0VSUk9SX1NUT1A9MQogICAgICAtIC1jCiAgICAgIC0gQ1JFQVRFIFRBQkxFIElGIE5PVCBFWElTVFMgZXZlbnRzIChpZCBiaWdpbnQgUFJJTUFSWSBLRVkpCgogIHZlcmlmeToKICAgIGltYWdlOiBwb3N0Z3JlczoxNy1hbHBpbmUKICAgIGRlcGVuZHNfb246CiAgICAgIG1pZ3JhdGU6CiAgICAgICAgY29uZGl0aW9uOiBzZXJ2aWNlX2NvbXBsZXRlZF9zdWNjZXNzZnVsbHkKICAgIGVudmlyb25tZW50OgogICAgICBQR1BBU1NXT1JEOiBsb2NhbC1kZW1vLXBhc3N3b3JkCiAgICBjb21tYW5kOgogICAgICAtIHBzcWwKICAgICAgLSAtaAogICAgICAtIGRiCiAgICAgIC0gLVUKICAgICAgLSBkZW1vCiAgICAgIC0gLWQKICAgICAgLSBkZW1vCiAgICAgIC0gLXYKICAgICAgLSBPTl9FUlJPUl9TVE9QPTEKICAgICAgLSAtYwogICAgICAtIFNFTEVDVCBjb3VudCgqKSBGUk9NIGV2ZW50cw==' > compose.yaml
               decode 'ZG9ja2VyIGNvbXBvc2UgY29uZmlnIC0tcXVpZXQKZG9ja2VyIGNvbXBvc2UgdXAgLWQKZG9ja2VyIGNvbXBvc2UgcHMgLWEKZG9ja2VyIGNvbXBvc2UgbG9ncyAtLW5vLWNvbG9yIG1pZ3JhdGUgdmVyaWZ5' > lab.sh
               bash -e lab.sh
-              docker compose wait migrate verify
+              for i in {1..20}; do
+                if docker compose ps -a --status exited --services | grep -Fx verify; then break; fi
+                sleep 1
+              done
               docker compose logs --no-color verify | grep -E '\|[[:space:]]+0$'
               mkdir negative
               sed 's/CREATE TABLE IF NOT EXISTS events (id bigint PRIMARY KEY)/THIS IS NOT SQL/' compose.yaml > negative/compose.yaml
@@ -53,7 +56,7 @@ jobs:
               for i in {1..20}; do
                 bash -e -c "$(sed -n '3p' check.sh)"
                 if ! bash -e -c "$(sed -n '4p' check.sh)"; then
-                  kubectl -n netpol-lab exec general -- nslookup backend
+                  kubectl -n netpol-lab exec general -- nslookup backend.netpol-lab.svc.cluster.local.
                   echo 'Allowed client succeeded and denied client failed after the policy'
                   exit 0
                 fi
