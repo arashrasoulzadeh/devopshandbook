@@ -1,0 +1,61 @@
+name: Verify worktree, Kustomize and restore labs
+on:
+  push:
+    branches: [codex/verify-worktree-kustomize-restore]
+permissions: {}
+jobs:
+  labs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        lab: [worktree, kustomize, postgres]
+    steps:
+      - name: Run published examples in an isolated environment
+        env:
+          LAB: ${{ matrix.lab }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/lab"
+          cd "$RUNNER_TEMP/lab"
+          decode() { printf '%s' "$1" | base64 -d; }
+          : > lab.sh
+          case "$LAB" in
+            worktree)
+              decode 'bGFiPSIkKG1rdGVtcCAtZCkiCmdpdCBpbml0IC1xICIkbGFiL21haW4iCmdpdCAtQyAiJGxhYi9tYWluIiBjb25maWcgdXNlci5uYW1lICJXb3JrdHJlZSBMYWIiCmdpdCAtQyAiJGxhYi9tYWluIiBjb25maWcgdXNlci5lbWFpbCAid29ya3RyZWVAZXhhbXBsZS50ZXN0IgpwcmludGYgJ3JlbGVhc2VcbicgPiAiJGxhYi9tYWluL2FwcC50eHQiCmdpdCAtQyAiJGxhYi9tYWluIiBhZGQgYXBwLnR4dApnaXQgLUMgIiRsYWIvbWFpbiIgY29tbWl0IC1xbSAiUHVibGlzaCBkZW1vIgpnaXQgLUMgIiRsYWIvbWFpbiIgdGFnIGRlbW8tcmVsZWFzZQpwcmludGYgJ3VuZmluaXNoZWQgZmVhdHVyZVxuJyA+ICIkbGFiL21haW4vYXBwLnR4dCI=' >> lab.sh; echo >> lab.sh
+              decode 'Z2l0IC1DICIkbGFiL21haW4iIHdvcmt0cmVlIGFkZCAtLWRldGFjaCAiJGxhYi9yZXBybyIgZGVtby1yZWxlYXNlCmNhdCAiJGxhYi9yZXByby9hcHAudHh0IgpjYXQgIiRsYWIvbWFpbi9hcHAudHh0IgpnaXQgLUMgIiRsYWIvbWFpbiIgd29ya3RyZWUgbGlzdA==' >> lab.sh; echo >> lab.sh
+              decode 'Z2l0IC1DICIkbGFiL21haW4iIHdvcmt0cmVlIGFkZCAtYiBkZW1vLWhvdGZpeCAiJGxhYi9ob3RmaXgiIGRlbW8tcmVsZWFzZQpwcmludGYgJ2ZpeGVkIHJlbGVhc2VcbicgPiAiJGxhYi9ob3RmaXgvYXBwLnR4dCIKZ2l0IC1DICIkbGFiL2hvdGZpeCIgYWRkIGFwcC50eHQKZ2l0IC1DICIkbGFiL2hvdGZpeCIgY29tbWl0IC1xbSAiRml4IHJlbGVhc2VkIGJlaGF2aW9yIgpnaXQgLUMgIiRsYWIvbWFpbiIgc2hvdyBkZW1vLWhvdGZpeDphcHAudHh0CmdpdCAtQyAiJGxhYi9tYWluIiBzdGF0dXMgLS1zaG9ydCAtLSBhcHAudHh0' >> lab.sh; echo >> lab.sh
+              decode 'Z2l0IC1DICIkbGFiL21haW4iIHdvcmt0cmVlIHJlbW92ZSAiJGxhYi9yZXBybyIKZ2l0IC1DICIkbGFiL21haW4iIHdvcmt0cmVlIHJlbW92ZSAiJGxhYi9ob3RmaXgiCmdpdCAtQyAiJGxhYi9tYWluIiB3b3JrdHJlZSBsaXN0CmdpdCAtQyAiJGxhYi9tYWluIiBsb2cgLTEgLS1vbmVsaW5lIGRlbW8taG90Zml4' >> lab.sh; echo >> lab.sh
+              bash -e lab.sh | tee result
+              grep -Fx release result
+              grep -Fx 'unfinished feature' result
+              grep -Fx 'fixed release' result
+              grep -Fx ' M app.txt' result
+              grep -F 'Fix released behavior' result
+              ;;
+            kustomize)
+              decode 'bWtkaXIgLXAgYmFzZSBvdmVybGF5cy9zdGFnaW5nIG92ZXJsYXlzL3Byb2R1Y3Rpb24KY2F0ID4gYmFzZS9rdXN0b21pemF0aW9uLnlhbWwgPDwnWUFNTCcKYXBpVmVyc2lvbjoga3VzdG9taXplLmNvbmZpZy5rOHMuaW8vdjFiZXRhMQpraW5kOiBLdXN0b21pemF0aW9uCnJlc291cmNlczoKICAtIGRlcGxveW1lbnQueWFtbApZQU1MCmNhdCA+IGJhc2UvZGVwbG95bWVudC55YW1sIDw8J1lBTUwnCmFwaVZlcnNpb246IGFwcHMvdjEKa2luZDogRGVwbG95bWVudAptZXRhZGF0YToKICBuYW1lOiB3ZWItZGVtbwpzcGVjOgogIHJlcGxpY2FzOiAxCiAgc2VsZWN0b3I6CiAgICBtYXRjaExhYmVsczoKICAgICAgYXBwOiB3ZWItZGVtbwogIHRlbXBsYXRlOgogICAgbWV0YWRhdGE6CiAgICAgIGxhYmVsczoKICAgICAgICBhcHA6IHdlYi1kZW1vCiAgICBzcGVjOgogICAgICBjb250YWluZXJzOgogICAgICAgIC0gbmFtZTogd2ViCiAgICAgICAgICBpbWFnZTogbmdpbng6MS4yOC4wLWFscGluZQogICAgICAgICAgcG9ydHM6CiAgICAgICAgICAgIC0gY29udGFpbmVyUG9ydDogODAKWUFNTA==' >> lab.sh; echo >> lab.sh
+              decode 'Y2F0ID4gb3ZlcmxheXMvc3RhZ2luZy9rdXN0b21pemF0aW9uLnlhbWwgPDwnWUFNTCcKYXBpVmVyc2lvbjoga3VzdG9taXplLmNvbmZpZy5rOHMuaW8vdjFiZXRhMQpraW5kOiBLdXN0b21pemF0aW9uCnJlc291cmNlczoKICAtIC4uLy4uL2Jhc2UKaW1hZ2VzOgogIC0gbmFtZTogbmdpbngKICAgIG5ld1RhZzogMS4yOC4xLWFscGluZQpZQU1MCmNhdCA+IG92ZXJsYXlzL3Byb2R1Y3Rpb24va3VzdG9taXphdGlvbi55YW1sIDw8J1lBTUwnCmFwaVZlcnNpb246IGt1c3RvbWl6ZS5jb25maWcuazhzLmlvL3YxYmV0YTEKa2luZDogS3VzdG9taXphdGlvbgpyZXNvdXJjZXM6CiAgLSAuLi8uLi9iYXNlCnJlcGxpY2FzOgogIC0gbmFtZTogd2ViLWRlbW8KICAgIGNvdW50OiAzCmltYWdlczoKICAtIG5hbWU6IG5naW54CiAgICBuZXdUYWc6IDEuMjguMC1hbHBpbmUKWUFNTA==' >> lab.sh; echo >> lab.sh
+              decode 'a3ViZWN0bCBrdXN0b21pemUgb3ZlcmxheXMvc3RhZ2luZyA+IHN0YWdpbmcueWFtbAprdWJlY3RsIGt1c3RvbWl6ZSBvdmVybGF5cy9wcm9kdWN0aW9uID4gcHJvZHVjdGlvbi55YW1sCmRpZmYgLXUgc3RhZ2luZy55YW1sIHByb2R1Y3Rpb24ueWFtbA==' | sed '$d' >> lab.sh; echo >> lab.sh
+              if ! command -v kubectl; then
+                curl -fLsS https://dl.k8s.io/release/v1.36.0/bin/linux/amd64/kubectl -o kubectl
+                chmod +x kubectl
+                export PATH="$PWD:$PATH"
+              fi
+              bash -e lab.sh
+              grep -Fx '  replicas: 1' staging.yaml
+              grep -Fx '  replicas: 3' production.yaml
+              grep -F 'image: nginx:1.28.1-alpine' staging.yaml
+              grep -F 'image: nginx:1.28.0-alpine' production.yaml
+              ;;
+            postgres)
+              decode 'bGFiPSIkKG1rdGVtcCAtZCkiCnBnPSIkKGRvY2tlciBydW4gLWQgLWUgUE9TVEdSRVNfUEFTU1dPUkQ9cmVzdG9yZS1sYWItb25seSBwb3N0Z3JlczoxNy1hbHBpbmUpIgpmb3IgYXR0ZW1wdCBpbiAkKHNlcSAxIDMwKTsgZG8KICBpZiBkb2NrZXIgZXhlYyAiJHBnIiBwZ19pc3JlYWR5IC1oIDEyNy4wLjAuMSAtVSBwb3N0Z3JlczsgdGhlbgogICAgYnJlYWsKICBmaQogIHNsZWVwIDEKZG9uZQpkb2NrZXIgZXhlYyAiJHBnIiBwZ19pc3JlYWR5IC1oIDEyNy4wLjAuMSAtVSBwb3N0Z3Jlcwpkb2NrZXIgZXhlYyAiJHBnIiBjcmVhdGVkYiAtVSBwb3N0Z3JlcyBzb3VyY2VfZGVtbwpkb2NrZXIgZXhlYyAiJHBnIiBwc3FsIC1VIHBvc3RncmVzIC1kIHNvdXJjZV9kZW1vIC12IE9OX0VSUk9SX1NUT1A9MSBcCiAgLWMgJ0NSRUFURSBUQUJMRSBvcmRlcnMgKGlkIGludGVnZXIgUFJJTUFSWSBLRVksIGFtb3VudCBpbnRlZ2VyIE5PVCBOVUxMKTsnIFwKICAtYyAnSU5TRVJUIElOVE8gb3JkZXJzIFZBTFVFUyAoMSwgMTIwMCksICgyLCAzMDAwKTsn' >> lab.sh; echo >> lab.sh
+              decode 'ZG9ja2VyIGV4ZWMgIiRwZyIgcGdfZHVtcCAtVSBwb3N0Z3JlcyAtRmMgc291cmNlX2RlbW8gPiAiJGxhYi9zb3VyY2UuZHVtcCIKZG9ja2VyIGV4ZWMgLWkgIiRwZyIgcGdfcmVzdG9yZSAtLWxpc3QgPCAiJGxhYi9zb3VyY2UuZHVtcCI=' >> lab.sh; echo >> lab.sh
+              decode 'ZG9ja2VyIGV4ZWMgIiRwZyIgY3JlYXRlZGIgLVUgcG9zdGdyZXMgLVQgdGVtcGxhdGUwIHJlc3RvcmVkX2RlbW8KZG9ja2VyIGV4ZWMgLWkgIiRwZyIgcGdfcmVzdG9yZSAtVSBwb3N0Z3JlcyAtLWV4aXQtb24tZXJyb3IgXAogIC1kIHJlc3RvcmVkX2RlbW8gPCAiJGxhYi9zb3VyY2UuZHVtcCIKZG9ja2VyIGV4ZWMgIiRwZyIgcHNxbCAtVSBwb3N0Z3JlcyAtZCByZXN0b3JlZF9kZW1vIC1BdCBcCiAgLWMgJ1NFTEVDVCBjb3VudCgqKSwgc3VtKGFtb3VudCkgRlJPTSBwdWJsaWMub3JkZXJzOycKZG9ja2VyIGV4ZWMgIiRwZyIgcHNxbCAtVSBwb3N0Z3JlcyAtZCByZXN0b3JlZF9kZW1vIC1BdCBcCiAgLWMgIlNFTEVDVCBjb25uYW1lIEZST00gcGdfY29uc3RyYWludCBXSEVSRSBjb25yZWxpZCA9ICdwdWJsaWMub3JkZXJzJzo6cmVnY2xhc3MgQU5EIGNvbnR5cGUgPSAncCc7Ig==' >> lab.sh; echo >> lab.sh
+              printf '%s\n' 'docker rm -f "$pg" >/dev/null' >> lab.sh
+              bash -e lab.sh | tee result
+              grep -Fx '2|4200' result
+              grep -Fx orders_pkey result
+              ;;
+          esac
