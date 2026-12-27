@@ -30,7 +30,7 @@ jobs:
                 const css = html.match(/href="([^"]*site\.css\?v=[^"]+)"/);
                 if (css && html.includes('rel="preload" href="/assets/vazirmatn.woff2"')) {
                   const styles = await (await fetch(origin + css[1])).text();
-                  if (styles.includes('font-display:optional')) { ready = true; break; }
+                  if (styles.includes('font-display:optional') && styles.includes('.prose code:not(pre code)')) { ready = true; break; }
                 }
               } catch {}
               await delay(5000);
@@ -58,6 +58,11 @@ jobs:
                 await page.goto(article + '?font-browser-ci=' + width, { waitUntil: 'domcontentloaded' });
                 await page.locator('h1').waitFor();
                 await page.waitForFunction(() => getComputedStyle(document.body).fontFamily.includes('Vazirmatn'));
+                const inline = await page.locator('.prose p code').filter({ hasText: /exec 3/ }).first().evaluate(element => {
+                  const value = getComputedStyle(element);
+                  return [element.textContent, value.direction, value.unicodeBidi, value.backgroundColor];
+                });
+                assert.deepEqual(inline, ['exec 3>>"$lab/app.log"', 'ltr', 'isolate', 'rgb(232, 242, 235)']);
                 await delay(250);
                 const sizes = () => page.evaluate(() => Array.from(document.querySelectorAll('h1, main .prose p, main .prose h2')).slice(0, 8).map(element => {
                   const range = document.createRange();
