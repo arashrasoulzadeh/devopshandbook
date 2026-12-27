@@ -1,0 +1,117 @@
+name: Verify four operations labs
+on:
+  push:
+    branches: [codex/verify-four-operations-labs]
+permissions: {}
+jobs:
+  examples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        lab: [postgres, alertmanager, docker, kubernetes]
+    steps:
+      - name: Run article lab on an isolated runner
+        env:
+          LAB: ${{ matrix.lab }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/lab"
+          cd "$RUNNER_TEMP/lab"
+          decode() { printf '%s' "$1" | base64 -d; }
+          case "$LAB" in
+            postgres)
+              decode 'Q1JFQVRFIFRBQkxFIGRlbW9fb3JkZXJzIChpZCBpbnRlZ2VyIFBSSU1BUlkgS0VZLCBzdGF0dXMgdGV4dCBOT1QgTlVMTCk7CklOU0VSVCBJTlRPIGRlbW9fb3JkZXJzIFZBTFVFUyAoMSwgJ25ldycpOw==' > table.sql; printf '\n' >> table.sql
+              decode 'U0VUIGFwcGxpY2F0aW9uX25hbWUgPSAnbG9ja2VyLWRlbW8nOwpCRUdJTjsKVVBEQVRFIGRlbW9fb3JkZXJzIFNFVCBzdGF0dXMgPSAncGFja2luZycgV0hFUkUgaWQgPSAxOw==' > locker.sql; printf '\n' >> locker.sql
+              decode 'U0VUIGFwcGxpY2F0aW9uX25hbWUgPSAnd2FpdGVyLWRlbW8nOwpTRVQgbG9ja190aW1lb3V0ID0gJzYwcyc7ClVQREFURSBkZW1vX29yZGVycyBTRVQgc3RhdHVzID0gJ3NoaXBwZWQnIFdIRVJFIGlkID0gMTs=' > waiter.sql; printf '\n' >> waiter.sql
+              decode 'U0VMRUNUIHdhaXRpbmcucGlkIEFTIHdhaXRpbmdfcGlkLAogICAgICAgd2FpdGluZy53YWl0X2V2ZW50X3R5cGUsCiAgICAgICBibG9ja2VyLnBpZCBBUyBibG9ja2VyX3BpZCwKICAgICAgIGJsb2NrZXIuYXBwbGljYXRpb25fbmFtZSwKICAgICAgIGJsb2NrZXIuc3RhdGUsCiAgICAgICBub3coKSAtIGJsb2NrZXIueGFjdF9zdGFydCBBUyB0cmFuc2FjdGlvbl9hZ2UKRlJPTSBwZ19zdGF0X2FjdGl2aXR5IEFTIHdhaXRpbmcKQ1JPU1MgSk9JTiBMQVRFUkFMIHVubmVzdChwZ19ibG9ja2luZ19waWRzKHdhaXRpbmcucGlkKSkgQVMgYmxvY2tlZF9ieShwaWQpCkpPSU4gcGdfc3RhdF9hY3Rpdml0eSBBUyBibG9ja2VyIE9OIGJsb2NrZXIucGlkID0gYmxvY2tlZF9ieS5waWQKV0hFUkUgd2FpdGluZy5kYXRuYW1lID0gY3VycmVudF9kYXRhYmFzZSgpCiAgQU5EIHdhaXRpbmcuYXBwbGljYXRpb25fbmFtZSA9ICd3YWl0ZXItZGVtbyc7' > check.sql; printf '\n' >> check.sql
+              docker run -d --name pg -e POSTGRES_PASSWORD=fixture postgres:17-alpine
+              for i in {1..30}; do docker exec pg pg_isready -h 127.0.0.1 -U postgres && break; sleep 1; done
+              docker exec -i pg psql -U postgres -v ON_ERROR_STOP=1 < table.sql
+              { cat locker.sql; sleep 15; echo ROLLBACK\;; } | docker exec -i pg psql -U postgres -v ON_ERROR_STOP=1 > locker.log &
+              locker_pid=$!
+              for i in {1..15}; do grep -q '^UPDATE 1' locker.log && break; sleep 1; done
+              grep -q '^UPDATE 1' locker.log
+              docker exec -i pg psql -U postgres -v ON_ERROR_STOP=1 < waiter.sql > waiter.log &
+              waiter_pid=$!
+              for i in {1..8}; do
+                docker exec -i pg psql -U postgres -At -v ON_ERROR_STOP=1 < check.sql > check.log
+                grep -q '|Lock|.*|locker-demo|idle in transaction|' check.log && break
+                sleep 1
+              done
+              grep '|Lock|.*|locker-demo|idle in transaction|' check.log
+              wait "$locker_pid" "$waiter_pid"
+              grep '^UPDATE 1' waiter.log
+              docker exec pg psql -U postgres -Atc 'SELECT status FROM demo_orders WHERE id = 1' | grep -Fx shipped
+              ;;
+            alertmanager)
+              decode 'cm91dGU6CiAgcmVjZWl2ZXI6IGxhYi13ZWJob29rCiAgZ3JvdXBfYnk6IFthbGVydG5hbWUsIHNlcnZpY2UsIGVudmlyb25tZW50XQogIGdyb3VwX3dhaXQ6IDE1cwogIGdyb3VwX2ludGVydmFsOiAxbQogIHJlcGVhdF9pbnRlcnZhbDogNGgKcmVjZWl2ZXJzOgogIC0gbmFtZTogbGFiLXdlYmhvb2sKICAgIHdlYmhvb2tfY29uZmlnczoKICAgICAgLSB1cmw6IGh0dHA6Ly8xMjcuMC4wLjE6MTkwOTAvbm90aWZ5' > alertmanager.yml; printf '\n' >> alertmanager.yml
+              decode 'Y3VybCAtZnNTIC1YIFBPU1QgaHR0cDovLzEyNy4wLjAuMTo5MDkzL2FwaS92Mi9hbGVydHMgXAogIC1IICdDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24nIC0tZGF0YSAnWwogIHsibGFiZWxzIjp7ImFsZXJ0bmFtZSI6IkhpZ2hFcnJvclJhdGUiLCJzZXJ2aWNlIjoiY2hlY2tvdXQiLCJlbnZpcm9ubWVudCI6InN0YWdpbmciLCJpbnN0YW5jZSI6ImEifX0sCiAgeyJsYWJlbHMiOnsiYWxlcnRuYW1lIjoiSGlnaEVycm9yUmF0ZSIsInNlcnZpY2UiOiJjaGVja291dCIsImVudmlyb25tZW50Ijoic3RhZ2luZyIsImluc3RhbmNlIjoiYiJ9fSwKICB7ImxhYmVscyI6eyJhbGVydG5hbWUiOiJIaWdoRXJyb3JSYXRlIiwic2VydmljZSI6ImNoZWNrb3V0IiwiZW52aXJvbm1lbnQiOiJjYW5hcnkiLCJpbnN0YW5jZSI6ImMifX0KXScKY3VybCAtZnNTIGh0dHA6Ly8xMjcuMC4wLjE6OTA5My9hcGkvdjIvYWxlcnRzL2dyb3Vwcw==' > alerts.sh; printf '\n' >> alerts.sh
+              docker run --rm --entrypoint /bin/amtool -v "$PWD:/lab:ro" prom/alertmanager:v0.28.1 check-config /lab/alertmanager.yml
+              docker run -d -p 127.0.0.1:9093:9093 -v "$PWD:/lab:ro" prom/alertmanager:v0.28.1 --config.file=/lab/alertmanager.yml
+              for i in {1..20}; do curl -fsS http://127.0.0.1:9093/-/ready && break; sleep 1; done
+              bash -e alerts.sh > groups.json
+              jq -e 'map({key: .labels.environment,value: (.alerts|length)}) | from_entries == {"staging":2,"canary":1}' groups.json
+              ;;
+            docker)
+              decode 'cGFja2FnZSBtYWluCgppbXBvcnQgKAogICAgImZtdCIKICAgICJydW50aW1lIgopCgpmdW5jIG1haW4oKSB7CiAgICBmbXQuUHJpbnRmKCIlcy8lc1xuIiwgcnVudGltZS5HT09TLCBydW50aW1lLkdPQVJDSCkKfQ==' > main.go; printf '\n' >> main.go
+              decode 'RlJPTSAtLXBsYXRmb3JtPSRCVUlMRFBMQVRGT1JNIGdvbGFuZzoxLjI0LWFscGluZSBBUyBidWlsZApBUkcgVEFSR0VUT1MKQVJHIFRBUkdFVEFSQ0gKV09SS0RJUiAvc3JjCkNPUFkgbWFpbi5nbyAuClJVTiBDR09fRU5BQkxFRD0wIEdPT1M9JFRBUkdFVE9TIEdPQVJDSD0kVEFSR0VUQVJDSCBnbyBidWlsZCAtbyAvaGVsbG8gbWFpbi5nbwoKRlJPTSBzY3JhdGNoCkNPUFkgLS1mcm9tPWJ1aWxkIC9oZWxsbyAvaGVsbG8KRU5UUllQT0lOVCBbIi9oZWxsbyJd' > Dockerfile; printf '\n' >> Dockerfile
+              decode 'ZG9ja2VyIGJ1aWxkeCBjcmVhdGUgLS1uYW1lIG11bHRpcGxhdGZvcm0tbGFiIC0tZHJpdmVyIGRvY2tlci1jb250YWluZXIKZG9ja2VyIGJ1aWxkeCBidWlsZCAtLWJ1aWxkZXIgbXVsdGlwbGF0Zm9ybS1sYWIgXAogIC0tcGxhdGZvcm0gbGludXgvYW1kNjQsbGludXgvYXJtNjQgXAogIC0tcHJvdmVuYW5jZT1mYWxzZSAtLW91dHB1dCB0eXBlPW9jaSxkZXN0PWhlbGxvLm9jaS50YXIgLg==' > build.sh; printf '\n' >> build.sh
+              bash -e build.sh
+              tar -xOf hello.oci.tar index.json
+              python3 - <<'PY'
+          import io, json, tarfile
+          with tarfile.open('hello.oci.tar') as archive:
+              def blob(desc):
+                  h = desc['digest'].split(':', 1)[1]
+                  return archive.extractfile('blobs/sha256/' + h).read()
+              def visit(index):
+                  for desc in index['manifests']:
+                      child = json.loads(blob(desc))
+                      if 'manifests' in child:
+                          yield from visit(child)
+                          continue
+                      arch = desc.get('platform', {}).get('architecture')
+                      if arch not in {'amd64','arm64'}:
+                          continue
+                      for layer in child['layers']:
+                          with tarfile.open(fileobj=io.BytesIO(blob(layer)), mode='r:*') as data:
+                              if 'hello' in data.getnames():
+                                  header = data.extractfile('hello').read(20)
+                                  assert header[:4] == bytes([127,69,76,70])
+                                  assert int.from_bytes(header[18:20], 'little') == {'amd64':62,'arm64':183}[arch]
+                                  yield arch
+              assert set(visit(json.load(archive.extractfile('index.json')))) == {'amd64','arm64'}
+              print('Verified both OCI descriptors and ELF architectures')
+          PY
+              ;;
+            kubernetes)
+              decode 'a3ViZWN0bCBjb25maWcgY3VycmVudC1jb250ZXh0Cmt1YmVjdGwgY3JlYXRlIG5hbWVzcGFjZSBwZGItbGFiCmt1YmVjdGwgLW4gcGRiLWxhYiBjcmVhdGUgZGVwbG95bWVudCB3ZWIgLS1pbWFnZT1uZ2lueDpzdGFibGUtYWxwaW5lIC0tcmVwbGljYXM9MgprdWJlY3RsIC1uIHBkYi1sYWIgcm9sbG91dCBzdGF0dXMgZGVwbG95bWVudC93ZWIgLS10aW1lb3V0PTEyMHM=' > setup.sh; printf '\n' >> setup.sh
+              decode 'YXBpVmVyc2lvbjogcG9saWN5L3YxCmtpbmQ6IFBvZERpc3J1cHRpb25CdWRnZXQKbWV0YWRhdGE6CiAgbmFtZTogd2ViCiAgbmFtZXNwYWNlOiBwZGItbGFiCnNwZWM6CiAgbWluQXZhaWxhYmxlOiAyCiAgc2VsZWN0b3I6CiAgICBtYXRjaExhYmVsczoKICAgICAgYXBwOiB3ZWI=' > budget.yaml; printf '\n' >> budget.yaml
+              decode 'a3ViZWN0bCBhcHBseSAtZiBidWRnZXQueWFtbAprdWJlY3RsIC1uIHBkYi1sYWIgZ2V0IHBvZHMgLWwgYXBwPXdlYiAtLXNob3ctbGFiZWxzCmt1YmVjdGwgLW4gcGRiLWxhYiBnZXQgcGRiIHdlYgprdWJlY3RsIC1uIHBkYi1sYWIgZGVzY3JpYmUgcGRiIHdlYg==' > apply.sh; printf '\n' >> apply.sh
+              decode 'cG9kPSIkKGt1YmVjdGwgLW4gcGRiLWxhYiBnZXQgcG9kcyAtbCBhcHA9d2ViIC1vIGpzb25wYXRoPSd7Lml0ZW1zWzBdLm1ldGFkYXRhLm5hbWV9JykiCnByaW50ZiAneyJhcGlWZXJzaW9uIjoicG9saWN5L3YxIiwia2luZCI6IkV2aWN0aW9uIiwibWV0YWRhdGEiOnsibmFtZSI6IiVzIiwibmFtZXNwYWNlIjoicGRiLWxhYiJ9fVxuJyAiJHBvZCIgfAogIGt1YmVjdGwgY3JlYXRlIC0tcmF3ICIvYXBpL3YxL25hbWVzcGFjZXMvcGRiLWxhYi9wb2RzLyRwb2QvZXZpY3Rpb24iIC1mIC0=' > evict.sh; printf '\n' >> evict.sh
+              curl -fsSL --retry 2 https://github.com/k3d-io/k3d/releases/download/v5.8.3/k3d-linux-amd64 -o k3d
+              chmod +x k3d
+              ./k3d cluster create tutorial --wait --timeout 120s
+              bash -e setup.sh
+              bash -e apply.sh
+              for i in {1..20}; do
+                status="$(kubectl -n pdb-lab get pdb web -o jsonpath='{.status.currentHealthy}:{.status.disruptionsAllowed}')"
+                [ "$status" = "2:0" ] && break
+                sleep 1
+              done
+              test "$status" = '2:0'
+              if bash -e evict.sh > denied.log 2>&1; then echo 'Expected Eviction to be denied'; exit 1; fi
+              grep -Ei 'disruption budget' denied.log
+              kubectl -n pdb-lab scale deployment/web --replicas=3
+              kubectl -n pdb-lab rollout status deployment/web --timeout=120s
+              for i in {1..20}; do
+                status="$(kubectl -n pdb-lab get pdb web -o jsonpath='{.status.currentHealthy}:{.status.disruptionsAllowed}')"
+                [ "$status" = "3:1" ] && break
+                sleep 1
+              done
+              test "$status" = '3:1'
+              bash -e evict.sh
+              ;;
+          esac
