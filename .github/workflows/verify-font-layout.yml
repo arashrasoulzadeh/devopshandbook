@@ -1,0 +1,80 @@
+name: Verify slow-font layout
+on:
+  push:
+    branches: [codex/verify-vazirmatn-loading]
+permissions: {}
+jobs:
+  layout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Verify the deployed article with a delayed font
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/font-layout"
+          cd "$RUNNER_TEMP/font-layout"
+          npm install --no-audit --no-fund playwright@1.58.2
+          npx playwright install --with-deps chromium
+          cat > layout.cjs <<'JS'
+          const assert = require('node:assert/strict');
+          const { chromium } = require('playwright');
+          const { setTimeout: delay } = require('node:timers/promises');
+          const origin = 'https://devopshandbook.ir';
+          const article = origin + '/linux-logrotate-open-file-descriptors/';
+          (async () => {
+            let ready = false;
+            for (let attempt = 0; attempt < 30; attempt++) {
+              try {
+                const html = await (await fetch(article + '?font-ci=' + Date.now())).text();
+                const css = html.match(/href="([^"]*site\.css\?v=[^"]+)"/);
+                if (css && html.includes('rel="preload" href="/assets/vazirmatn.woff2"')) {
+                  const styles = await (await fetch(origin + css[1])).text();
+                  if (styles.includes('font-display:optional')) { ready = true; break; }
+                }
+              } catch {}
+              await delay(5000);
+            }
+            assert(ready, 'Expected live preload and optional font styling');
+            const browser = await chromium.launch();
+            try {
+              for (const width of [390, 1280]) {
+                const context = await browser.newContext({ viewport: { width, height: 900 } });
+                let fontRequest = false, delivered = false;
+                await context.route('**/*', async route => {
+                  const url = new URL(route.request().url());
+                  if (url.origin !== origin) return route.abort();
+                  if (url.pathname === '/assets/vazirmatn.woff2') {
+                    fontRequest = true;
+                    await delay(3000);
+                    const response = await route.fetch();
+                    await route.fulfill({ response });
+                    delivered = response.ok();
+                    return;
+                  }
+                  await route.continue();
+                });
+                const page = await context.newPage();
+                await page.goto(article + '?font-browser-ci=' + width, { waitUntil: 'domcontentloaded' });
+                await page.locator('h1').waitFor();
+                await page.waitForFunction(() => getComputedStyle(document.body).fontFamily.includes('Vazirmatn'));
+                await delay(250);
+                const sizes = () => page.evaluate(() => Array.from(document.querySelectorAll('h1, main .prose p, main .prose h2')).slice(0, 8).map(element => {
+                  const range = document.createRange();
+                  range.selectNodeContents(element);
+                  return Array.from(range.getClientRects(), r => [r.x, r.y, r.width, r.height]);
+                }));
+                assert(fontRequest && !delivered, 'Font must be pending for the first capture');
+                const before = await sizes();
+                assert(before.length > 1, 'Expected text measurements');
+                for (let attempt = 0; attempt < 60 && !delivered; attempt++) await delay(100);
+                assert(delivered, 'Font response did not succeed');
+                await delay(300);
+                assert.deepEqual(await sizes(), before, 'Late font delivery moved article text');
+                console.log(width + 'px: article text kept the same line geometry after font arrived');
+                await context.close();
+              }
+            } finally { await browser.close(); }
+          })().catch(error => { console.error(error); process.exitCode = 1; });
+          JS
+          node layout.cjs
