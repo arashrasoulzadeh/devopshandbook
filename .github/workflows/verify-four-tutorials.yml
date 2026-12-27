@@ -1,0 +1,87 @@
+name: Verify four operations tutorials
+on:
+  push:
+    branches: [codex/verify-redis-compose-timer-wheelhouse]
+permissions: {}
+jobs:
+  examples:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        lab: [redis, compose, systemd, pip]
+    steps:
+      - name: Run article commands in an isolated hosted environment
+        env:
+          LAB: ${{ matrix.lab }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/lab"
+          cd "$RUNNER_TEMP/lab"
+          decode() { printf '%s' "$1" | base64 -d; }
+          case "$LAB" in
+            redis)
+              decode 'cmVkaXNfbGFiPSIkKGRvY2tlciBydW4gLWQgLS1ybSByZWRpczo3LWFscGluZSkiCmZvciBhdHRlbXB0IGluICQoc2VxIDEgMTUpOyBkbwogIGlmIGRvY2tlciBleGVjICIkcmVkaXNfbGFiIiByZWRpcy1jbGkgUElORyB8IGdyZXAgLUZ4IFBPTkc7IHRoZW4KICAgIGJyZWFrCiAgZmkKICBzbGVlcCAxCmRvbmUKZG9ja2VyIGV4ZWMgIiRyZWRpc19sYWIiIHJlZGlzLWNsaSBQSU5H' > step0.sh; printf '\n' >> step0.sh
+              decode 'ZG9ja2VyIGV4ZWMgIiRyZWRpc19sYWIiIHJlZGlzLWNsaSBTRVQgY2FjaGU6Y2hlY2tvdXQgdjEgRVggMzAwCmRvY2tlciBleGVjICIkcmVkaXNfbGFiIiByZWRpcy1jbGkgVFRMIGNhY2hlOmNoZWNrb3V0CmRvY2tlciBleGVjICIkcmVkaXNfbGFiIiByZWRpcy1jbGkgU0VUIGNhY2hlOmNoZWNrb3V0IHYyCmRvY2tlciBleGVjICIkcmVkaXNfbGFiIiByZWRpcy1jbGkgVFRMIGNhY2hlOmNoZWNrb3V0' > step1.sh; printf '\n' >> step1.sh
+              decode 'ZG9ja2VyIGV4ZWMgIiRyZWRpc19sYWIiIHJlZGlzLWNsaSBTRVQgY2FjaGU6Y2hlY2tvdXQgdjMgRVggMzAwCmRvY2tlciBleGVjICIkcmVkaXNfbGFiIiByZWRpcy1jbGkgU0VUIGNhY2hlOmNoZWNrb3V0IHY0IEtFRVBUVEwKZG9ja2VyIGV4ZWMgIiRyZWRpc19sYWIiIHJlZGlzLWNsaSBUVEwgY2FjaGU6Y2hlY2tvdXQKZG9ja2VyIGV4ZWMgIiRyZWRpc19sYWIiIHJlZGlzLWNsaSBHRVQgY2FjaGU6Y2hlY2tvdXQ=' > step2.sh; printf '\n' >> step2.sh
+              source step0.sh
+              trap 'docker stop "$redis_lab" >/dev/null' EXIT
+              source step1.sh > first.log
+              cat first.log
+              awk 'NR==2 {ok=($1>0 && $1<=300)} END {exit !(ok && $1==-1)}' first.log
+              source step2.sh > second.log
+              cat second.log
+              awk 'NR==3 {ok=($1>0 && $1<=300)} END {exit !(ok && $1=="v4")}' second.log
+              ;;
+            compose)
+              decode 'c2VydmljZXM6CiAgd2ViOgogICAgaW1hZ2U6IG5naW54OnN0YWJsZS1hbHBpbmUKICAgIGhlYWx0aGNoZWNrOgogICAgICB0ZXN0OiBbIkNNRCIsICJ3Z2V0IiwgIi1xTyIsICIvZGV2L251bGwiLCAiaHR0cDovLzEyNy4wLjAuMS8iXQogICAgICBpbnRlcnZhbDogMnMKICAgICAgdGltZW91dDogMnMKICAgICAgcmV0cmllczogMjAKCiAgcHJvYmU6CiAgICBpbWFnZTogYnVzeWJveDoxLjM3CiAgICBwcm9maWxlczogW2RlYnVnXQogICAgZGVwZW5kc19vbjoKICAgICAgd2ViOgogICAgICAgIGNvbmRpdGlvbjogc2VydmljZV9oZWFsdGh5CiAgICBjb21tYW5kOiBbIndnZXQiLCAiLXFPIiwgIi9kZXYvbnVsbCIsICJodHRwOi8vd2ViLyJdCgogIG1hcmtlcjoKICAgIGltYWdlOiBidXN5Ym94OjEuMzcKICAgIHByb2ZpbGVzOiBbZGVidWddCiAgICBjb21tYW5kOiBbImVjaG8iLCAiZGVidWctbWFya2VyLXJhbiJd' > compose.yaml; printf '\n' >> compose.yaml
+              decode 'ZG9ja2VyIGNvbXBvc2UgLXAgcHJvZmlsZXMtbGFiIGNvbmZpZyAtLXF1aWV0CmRvY2tlciBjb21wb3NlIC1wIHByb2ZpbGVzLWxhYiB1cCAtZCAtLXdhaXQKZG9ja2VyIGNvbXBvc2UgLXAgcHJvZmlsZXMtbGFiIHBzIC1h' > step0.sh; printf '\n' >> step0.sh
+              decode 'ZG9ja2VyIGNvbXBvc2UgLXAgcHJvZmlsZXMtbGFiIHJ1biAtLXJtIHByb2JlCmRvY2tlciBjb21wb3NlIC1wIHByb2ZpbGVzLWxhYiBwcyAtYQ==' > step1.sh; printf '\n' >> step1.sh
+              decode 'ZG9ja2VyIGNvbXBvc2UgLXAgcHJvZmlsZXMtbGFiIC0tcHJvZmlsZSBkZWJ1ZyB1cCAtZApkb2NrZXIgY29tcG9zZSAtcCBwcm9maWxlcy1sYWIgLS1wcm9maWxlIGRlYnVnIHBzIC1hCmRvY2tlciBjb21wb3NlIC1wIHByb2ZpbGVzLWxhYiAtLXByb2ZpbGUgZGVidWcgbG9ncyBtYXJrZXI=' > step2.sh; printf '\n' >> step2.sh
+              trap 'docker compose -p profiles-lab --profile debug down' EXIT
+              bash -e step0.sh
+              test "$(docker compose -p profiles-lab ps -a --services)" = web
+              bash -e step1.sh
+              test "$(docker compose -p profiles-lab ps -a --services)" = web
+              bash -e step2.sh
+              for i in {1..15}; do
+                if docker compose -p profiles-lab --profile debug logs marker | grep -q debug-marker-ran; then break; fi
+                sleep 1
+              done
+              docker compose -p profiles-lab --profile debug logs marker | grep debug-marker-ran
+              ;;
+            systemd)
+              decode 'bGFiPSIkKG1rdGVtcCAtZCkiCmNhdCA+ICIkbGFiL2RoLXRpbWVyLWV4YW1wbGUuc2VydmljZSIgPDwnVU5JVCcKW1VuaXRdCkRlc2NyaXB0aW9uPVdyaXRlIG9uZSB0ZXN0IG1hcmtlcgoKW1NlcnZpY2VdClR5cGU9b25lc2hvdApFeGVjU3RhcnQ9L2Jpbi9zaCAtYyAnZGF0ZSAtSXMgPj4gL3J1bi9kaC10aW1lci1leGFtcGxlLmxvZycKVU5JVApjYXQgPiAiJGxhYi9kaC10aW1lci1leGFtcGxlLnRpbWVyIiA8PCdVTklUJwpbVW5pdF0KRGVzY3JpcHRpb249UnVuIHRoZSB0ZXN0IG1hcmtlciBvbmNlIGFmdGVyIGFjdGl2YXRpb24KCltUaW1lcl0KT25BY3RpdmVTZWM9NXMKQWNjdXJhY3lTZWM9MXMKVU5JVApzeXN0ZW1kLWFuYWx5emUgdmVyaWZ5ICIkbGFiL2RoLXRpbWVyLWV4YW1wbGUuc2VydmljZSIgIiRsYWIvZGgtdGltZXItZXhhbXBsZS50aW1lciI=' > step0.sh; printf '\n' >> step0.sh
+              decode 'c3VkbyBpbnN0YWxsIC1tIDA2NDQgIiRsYWIvZGgtdGltZXItZXhhbXBsZS5zZXJ2aWNlIiAvZXRjL3N5c3RlbWQvc3lzdGVtLwpzdWRvIGluc3RhbGwgLW0gMDY0NCAiJGxhYi9kaC10aW1lci1leGFtcGxlLnRpbWVyIiAvZXRjL3N5c3RlbWQvc3lzdGVtLwpzdWRvIHN5c3RlbWN0bCBkYWVtb24tcmVsb2FkCnN1ZG8gc3lzdGVtY3RsIHN0YXJ0IGRoLXRpbWVyLWV4YW1wbGUudGltZXIKc3lzdGVtY3RsIGxpc3QtdGltZXJzIC0tYWxsIGRoLXRpbWVyLWV4YW1wbGUudGltZXI=' > step1.sh; printf '\n' >> step1.sh
+              decode 'c3VkbyBqb3VybmFsY3RsIC11IGRoLXRpbWVyLWV4YW1wbGUuc2VydmljZSAtLW5vLXBhZ2VyIC1uIDE1CnN1ZG8gY2F0IC9ydW4vZGgtdGltZXItZXhhbXBsZS5sb2c=' > step2.sh; printf '\n' >> step2.sh
+              decode 'c3lzdGVtZC1hbmFseXplIGNhbGVuZGFyIC0taXRlcmF0aW9ucz0zICcqLSotKiAwMjoxNTowMCc=' > step3.sh; printf '\n' >> step3.sh
+              cleanup() {
+                sudo systemctl stop dh-timer-example.timer || true
+                sudo rm -f /etc/systemd/system/dh-timer-example.{timer,service} /run/dh-timer-example.log
+                sudo systemctl daemon-reload
+              }
+              source step0.sh
+              trap cleanup EXIT
+              source step1.sh
+              for i in {1..20}; do
+                if sudo test -s /run/dh-timer-example.log; then break; fi
+                sleep 1
+              done
+              bash -e step2.sh
+              sudo test -s /run/dh-timer-example.log
+              bash -e step3.sh
+              ;;
+            pip)
+              decode 'bGFiPSIkKG1rdGVtcCAtZCkiCmNkICIkbGFiIgpweXRob24zIC1tIHBpcCBkb3dubG9hZCAtLW9ubHktYmluYXJ5PTphbGw6IC0tbm8tZGVwcyBcCiAgLS1kZXN0IHdoZWVscyAnaWRuYT09My4xMCcKcHl0aG9uMyAtbSBwaXAgaGFzaCB3aGVlbHMvKi53aGw=' > "$RUNNER_TEMP/pip-step0.sh"; printf '\n' >> "$RUNNER_TEMP/pip-step0.sh"
+              decode 'd2hlZWxfaGFzaD0iJChweXRob24zIC1tIHBpcCBoYXNoIHdoZWVscy8qLndobCB8IHRhaWwgLW4gMSkiCnByaW50ZiAnaWRuYT09My4xMCAlc1xuJyAiJHdoZWVsX2hhc2giID4gcmVxdWlyZW1lbnRzLnR4dApweXRob24zIC1tIHZlbnYgLnZlbnYKLnZlbnYvYmluL3B5dGhvbiAtbSBwaXAgaW5zdGFsbCAtLW5vLWluZGV4IC0tZmluZC1saW5rcyB3aGVlbHMgXAogIC0tcmVxdWlyZS1oYXNoZXMgLXIgcmVxdWlyZW1lbnRzLnR4dAoudmVudi9iaW4vcHl0aG9uIC1jICdpbXBvcnQgaWRuYTsgcHJpbnQoaWRuYS5fX3ZlcnNpb25fXykn' > "$RUNNER_TEMP/pip-step1.sh"; printf '\n' >> "$RUNNER_TEMP/pip-step1.sh"
+              decode 'cHJpbnRmICdpZG5hPT0zLjEwIC0taGFzaD1zaGEyNTY6JTA2NGRcbicgMCA+IGJhZC1yZXF1aXJlbWVudHMudHh0CnB5dGhvbjMgLW0gdmVudiAudmVudi13cm9uZy1oYXNoCi52ZW52LXdyb25nLWhhc2gvYmluL3B5dGhvbiAtbSBwaXAgaW5zdGFsbCAtLW5vLWluZGV4IC0tZmluZC1saW5rcyB3aGVlbHMgXAogIC0tcmVxdWlyZS1oYXNoZXMgLXIgYmFkLXJlcXVpcmVtZW50cy50eHQ=' > "$RUNNER_TEMP/pip-step2.sh"; printf '\n' >> "$RUNNER_TEMP/pip-step2.sh"
+              source "$RUNNER_TEMP/pip-step0.sh"
+              bash -e "$RUNNER_TEMP/pip-step1.sh" | tee normal.log
+              grep -Fx 3.10 normal.log
+              if bash -e "$RUNNER_TEMP/pip-step2.sh" > bad.log 2>&1; then
+                echo 'Expected a hash mismatch'; exit 1
+              fi
+              grep -Ei 'do not match the hashes' bad.log
+              ;;
+          esac
