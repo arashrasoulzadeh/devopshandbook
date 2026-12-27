@@ -1,0 +1,85 @@
+name: Verify configuration tutorials
+on:
+  push:
+    branches: [codex/verify-configuration-tutorials]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.11', '3.12']
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Check the interpreter used by this job
+        env:
+          EXPECTED_PYTHON: ${{ matrix.python }}
+        run: python -c "import os, platform; expected=os.environ['EXPECTED_PYTHON']; actual='.'.join(platform.python_version_tuple()[:2]); print(platform.system(), actual); assert actual == expected, (actual, expected)"
+  logrotate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Rotate an open file and verify both destinations
+        run: |
+          set -euo pipefail
+          decode() { printf '%s' "$1" | base64 -d; }
+          if ! command -v logrotate >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y logrotate; fi
+          decode 'bGFiPSIkKG1rdGVtcCAtZCkiCmV4ZWMgMz4+IiRsYWIvYXBwLmxvZyIKcHJpbnRmICdiZWZvcmUgcm90YXRpb25cbicgPiYzCmNhdCA+ICIkbGFiL2xvZ3JvdGF0ZS5jb25mIiA8PENPTkYKIiRsYWIvYXBwLmxvZyIgewogICAgcm90YXRlIDMKICAgIHNpemUgMWsKICAgIGNyZWF0ZSAwNjAwCiAgICBtaXNzaW5nb2sKICAgIG5vdGlmZW1wdHkKfQpDT05G' > step0.sh; printf '\n' >> step0.sh
+          decode 'bG9ncm90YXRlIC0tZGVidWcgLS1zdGF0ZSAiJGxhYi9zdGF0ZSIgIiRsYWIvbG9ncm90YXRlLmNvbmYiCmxvZ3JvdGF0ZSAtLWZvcmNlIC0tc3RhdGUgIiRsYWIvc3RhdGUiICIkbGFiL2xvZ3JvdGF0ZS5jb25mIgpwcmludGYgJ3N0aWxsIHVzaW5nIG9sZCBkZXNjcmlwdG9yXG4nID4mMwpscyAtbGkgIiRsYWIiL2FwcC5sb2cqCmNhdCAiJGxhYi9hcHAubG9nLjEi' > step1.sh; printf '\n' >> step1.sh
+          decode 'ZXhlYyAzPiYtCmV4ZWMgMz4+IiRsYWIvYXBwLmxvZyIKcHJpbnRmICd1c2luZyBuZXcgZGVzY3JpcHRvclxuJyA+JjMKZXhlYyAzPiYtCmNhdCAiJGxhYi9hcHAubG9nIgpjYXQgIiRsYWIvYXBwLmxvZy4xIg==' > step2.sh; printf '\n' >> step2.sh
+          source step0.sh
+          source step1.sh
+          grep -Fx 'still using old descriptor' "$lab/app.log.1"
+          test ! -s "$lab/app.log"
+          source step2.sh
+          grep -Fx 'using new descriptor' "$lab/app.log"
+          ! grep -F 'using new descriptor' "$lab/app.log.1"
+  ansible:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Compare check mode and two normal runs
+        run: |
+          set -euo pipefail
+          decode() { printf '%s' "$1" | base64 -d; }
+          python -m venv "$RUNNER_TEMP/ansible-venv"
+          source "$RUNNER_TEMP/ansible-venv/bin/activate"
+          pip -q install ansible-core==2.18.6
+          decode 'bGFiPSIkKG1rdGVtcCAtZCkiCmNkICIkbGFiIgpwcmludGYgJ3dvcmtlcnM9MVxudGltZW91dD0xMFxuJyA+IHNlcnZpY2UuY29uZgpjYXQgPiBzZXJ2aWNlLmNvbmYuajIgPDwnVEVNUExBVEUnCndvcmtlcnM9e3sgd29ya2VyX2NvdW50IH19CnRpbWVvdXQ9e3sgcmVxdWVzdF90aW1lb3V0IH19ClRFTVBMQVRFCmNhdCA+IHBsYXkueW1sIDw8J1lBTUwnCi0gbmFtZTogTWFuYWdlIHRoZSBleGFtcGxlIGNvbmZpZ3VyYXRpb24KICBob3N0czogbG9jYWxob3N0CiAgY29ubmVjdGlvbjogbG9jYWwKICBnYXRoZXJfZmFjdHM6IGZhbHNlCiAgdmFyczoKICAgIHdvcmtlcl9jb3VudDogMwogICAgcmVxdWVzdF90aW1lb3V0OiAyMAogIHRhc2tzOgogICAgLSBuYW1lOiBSZW5kZXIgY29uZmlndXJhdGlvbgogICAgICBhbnNpYmxlLmJ1aWx0aW4udGVtcGxhdGU6CiAgICAgICAgc3JjOiBzZXJ2aWNlLmNvbmYuajIKICAgICAgICBkZXN0OiAie3sgcGxheWJvb2tfZGlyIH19L3NlcnZpY2UuY29uZiIKICAgICAgICBtb2RlOiAnMDY0NCcKWUFNTA==' > "$RUNNER_TEMP/ansible-setup.sh"; printf '\n' >> "$RUNNER_TEMP/ansible-setup.sh"
+          source "$RUNNER_TEMP/ansible-setup.sh"
+          decode 'YW5zaWJsZS1wbGF5Ym9vayAtaSBsb2NhbGhvc3QsIHBsYXkueW1sIC0tc3ludGF4LWNoZWNrCmFuc2libGUtcGxheWJvb2sgLWkgbG9jYWxob3N0LCBwbGF5LnltbCAtLWNoZWNrIC0tZGlmZgpjYXQgc2VydmljZS5jb25m' > preview.sh; printf '\n' >> preview.sh
+          bash -e preview.sh | tee preview.log
+          grep -Fx 'workers=1' service.conf
+          grep -F '+workers=3' preview.log
+          decode 'YW5zaWJsZS1wbGF5Ym9vayAtaSBsb2NhbGhvc3QsIHBsYXkueW1sIC0tZGlmZgpjYXQgc2VydmljZS5jb25mCmFuc2libGUtcGxheWJvb2sgLWkgbG9jYWxob3N0LCBwbGF5LnltbCAtLWRpZmY=' > apply.sh; printf '\n' >> apply.sh
+          bash -e apply.sh | tee apply.log
+          grep -Fx 'workers=3' service.conf
+          grep -Fx 'timeout=20' service.conf
+          grep 'changed=0' apply.log
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.11.4
+          terraform_wrapper: false
+      - name: Verify the plan tests and prove they catch a regression
+        run: |
+          set -euo pipefail
+          decode() { printf '%s' "$1" | base64 -d; }
+          mkdir -p "$RUNNER_TEMP/tf-lab/tests"
+          cd "$RUNNER_TEMP/tf-lab"
+          decode 'dGVycmFmb3JtIHsKICByZXF1aXJlZF92ZXJzaW9uID0gIj49IDEuNiIKfQoKdmFyaWFibGUgInNlcnZpY2UiIHsKICB0eXBlID0gc3RyaW5nCn0KCnZhcmlhYmxlICJlbnZpcm9ubWVudCIgewogIHR5cGUgPSBzdHJpbmcKfQoKbG9jYWxzIHsKICBzZXJ2aWNlID0gbG93ZXIodHJpbXNwYWNlKHZhci5zZXJ2aWNlKSkKICBuYW1lICAgID0gIiR7dmFyLmVudmlyb25tZW50fS0ke2xvY2FsLnNlcnZpY2V9Igp9CgpyZXNvdXJjZSAidGVycmFmb3JtX2RhdGEiICJpZGVudGl0eSIgewogIGlucHV0ID0gewogICAgbmFtZSA9IGxvY2FsLm5hbWUKICAgIHRhZ3MgPSB7CiAgICAgIGVudmlyb25tZW50ID0gdmFyLmVudmlyb25tZW50CiAgICB9CiAgfQp9CgpvdXRwdXQgInJlc291cmNlX25hbWUiIHsKICB2YWx1ZSA9IHRlcnJhZm9ybV9kYXRhLmlkZW50aXR5LmlucHV0Lm5hbWUKfQoKb3V0cHV0ICJ0YWdzIiB7CiAgdmFsdWUgPSB0ZXJyYWZvcm1fZGF0YS5pZGVudGl0eS5pbnB1dC50YWdzCn0=' > main.tf; printf '\n' >> main.tf
+          decode 'cnVuICJub3JtYWxpemVzX3N0YWdpbmdfc2VydmljZSIgewogIGNvbW1hbmQgPSBwbGFuCiAgdmFyaWFibGVzIHsKICAgIHNlcnZpY2UgICAgID0gIiBDaGVja291dCAiCiAgICBlbnZpcm9ubWVudCA9ICJzdGFnaW5nIgogIH0KICBhc3NlcnQgewogICAgY29uZGl0aW9uICAgICA9IG91dHB1dC5yZXNvdXJjZV9uYW1lID09ICJzdGFnaW5nLWNoZWNrb3V0IgogICAgZXJyb3JfbWVzc2FnZSA9ICJUaGUgbmFtZSBtdXN0IHVzZSB0aGUgZW52aXJvbm1lbnQgYW5kIG5vcm1hbGl6ZWQgc2VydmljZS4iCiAgfQp9CgpydW4gInByZXNlcnZlc19wcm9kdWN0aW9uX3RhZyIgewogIGNvbW1hbmQgPSBwbGFuCiAgdmFyaWFibGVzIHsKICAgIHNlcnZpY2UgICAgID0gImJpbGxpbmciCiAgICBlbnZpcm9ubWVudCA9ICJwcm9kdWN0aW9uIgogIH0KICBhc3NlcnQgewogICAgY29uZGl0aW9uICAgICA9IG91dHB1dC50YWdzLmVudmlyb25tZW50ID09ICJwcm9kdWN0aW9uIgogICAgZXJyb3JfbWVzc2FnZSA9ICJUaGUgcHJvZHVjdGlvbiBlbnZpcm9ubWVudCB0YWcgbXVzdCBiZSBwcmVzZXJ2ZWQuIgogIH0KfQ==' > tests/identity.tftest.hcl; printf '\n' >> tests/identity.tftest.hcl
+          decode 'dGVycmFmb3JtIGluaXQgLWlucHV0PWZhbHNlCnRlcnJhZm9ybSB0ZXN0' > test.sh; printf '\n' >> test.sh
+          bash -e test.sh
+          cp main.tf original.txt
+          sed -i 's/lower(trimspace(var.service))/trimspace(var.service)/' main.tf
+          if terraform test > fail.log 2>&1; then echo 'Expected a failed assertion'; exit 1; fi
+          grep -F 'The name must use the environment and normalized service.' fail.log
+          mv original.txt main.tf
+          terraform test
