@@ -1,0 +1,115 @@
+name: Verify four tutorials
+on:
+  push:
+    branches: [codex/verify-wal-join-rsync-make]
+permissions: {}
+jobs:
+  sqlite:
+    runs-on: ubuntu-24.04
+    steps:
+      - shell: bash
+        run: |
+          python3 - <<'PYTHON'
+          import os
+          import sqlite3
+          from tempfile import TemporaryDirectory
+
+          with TemporaryDirectory() as lab:
+              path = os.path.join(lab, "app.db")
+              writer = sqlite3.connect(path, timeout=0, isolation_level=None)
+              reader = sqlite3.connect(path, timeout=0, isolation_level=None)
+              assert writer.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+              writer.execute("CREATE TABLE task (name TEXT)")
+              reader.execute("BEGIN")
+              count = "SELECT count(*) FROM task"
+              assert reader.execute(count).fetchone() == (0,)
+              writer.execute("INSERT INTO task VALUES ('ship')")
+              old = reader.execute(count).fetchone()[0]
+              new = writer.execute(count).fetchone()[0]
+              print(f"reader={old}, writer={new}")
+              assert (old, new) == (0, 1)
+              blocked = writer.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+              print("open reader:", blocked)
+              assert blocked[0] == 1
+              reader.execute("COMMIT")
+              done = writer.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+              print("closed reader:", done)
+              assert done == (0, 0, 0)
+              reader.close()
+              writer.close()
+          PYTHON
+  join:
+    runs-on: ubuntu-24.04
+    steps:
+      - shell: bash
+        run: |
+          (
+            set -eu
+            export LC_ALL=C
+            lab=$(mktemp -d)
+            trap 'rm -rf "$lab"' EXIT
+            cd "$lab"
+            printf '%s\n' 'search platform' 'checkout payments' 'billing finance' > inventory
+            printf '%s\n' 'legacy ping-1' 'billing ping-2' 'search ping-3' > monitors
+            sort -k1,1 inventory > inventory.sorted
+            sort -k1,1 monitors > monitors.sorted
+            missing=$(join --check-order -v 1 inventory.sorted monitors.sorted)
+            extra=$(join --check-order -v 2 inventory.sorted monitors.sorted)
+            printf 'missing monitor: %s\n' "$missing"
+            printf 'extra monitor:   %s\n' "$extra"
+            test "$missing" = 'checkout payments'
+            test "$extra" = 'legacy ping-1'
+          )
+  rsync:
+    runs-on: ubuntu-24.04
+    steps:
+      - shell: bash
+        run: |
+          (
+            set -eu
+            lab=$(mktemp -d)
+            trap 'rm -rf "$lab"' EXIT
+            cd "$lab"
+            mkdir src dst
+            printf 'new\n' > src/new.css
+            printf 'old\n' > dst/old.css
+            plan=$(rsync -ri --delete --dry-run src/ dst/)
+            printf '%s\n' "$plan"
+            printf '%s\n' "$plan" | grep -Eq '^\*deleting[[:space:]]+old\.css$'
+            test -f dst/old.css
+            test ! -e dst/new.css
+            rsync -r --delete src/ dst/
+            test ! -e dst/old.css
+            cmp src/new.css dst/new.css
+            printf 'preview and transfer checks passed\n'
+          )
+  make:
+    runs-on: ubuntu-24.04
+    steps:
+      - shell: bash
+        run: |
+          (
+            set -eu
+            lab=$(mktemp -d)
+            trap 'rm -rf "$lab"' EXIT
+            cd "$lab"
+            cat > Makefile <<'MAKEFILE'
+          .RECIPEPREFIX := >
+          out/site.txt: input.txt | out
+          >cp "$<" "$@"
+          out:
+          >mkdir -p "$@"
+          MAKEFILE
+            printf 'v1\n' > input.txt
+            first=$(make)
+            printf 'first build:\n%s\n' "$first"
+            sleep 1
+            touch out
+            second=$(make)
+            printf 'directory changed:\n%s\n' "$second"
+            case "$second" in *'cp '*) exit 1 ;; esac
+            printf 'v2\n' > input.txt
+            third=$(make)
+            printf 'input changed:\n%s\n' "$third"
+            grep -qx v2 out/site.txt
+          )
